@@ -85,8 +85,13 @@ float MpcOsController::getMainVolumeLinear() const {
     return (mainVolumeNorm_ * mainVolumeNorm_) * 1.35f * masterScale;
 }
 
+MpcOsController::~MpcOsController() {
+    loopbackCapture_.stop();
+}
+
 float MpcOsController::getRecGainLinear() const {
-    return 0.1f + recGainNorm_ * recGainNorm_ * 4.5f;
+    const float g = recGainNorm_.load();
+    return 0.1f + g * g * 3.6f; // 50% knob = 1.0x unity gain (clean PC audio capture), 100% = 3.7x (+11 dB)
 }
 
 std::string MpcOsController::padName(int globalPad) {
@@ -109,6 +114,24 @@ void MpcOsController::setStatusFlash(const std::string& l1, const std::string& l
     flashTicks_ = frames;
 }
 
+void MpcOsController::syncLoopbackCaptureState() {
+    const bool needLoopback = (recInputMode_ == RecordInputMode::PcLoopback) &&
+                              (mode_ == OperatingMode::Record || sampleMem_.isArmed() || sampleMem_.isRecording());
+    if (needLoopback) {
+        sampleMem_.setMonitorInputMode(RecordInputMode::PcLoopback);
+        if (!loopbackCapture_.isRunning()) {
+            loopbackCapture_.start([this](const float* l, const float* r, int n, double sr) {
+                sampleMem_.processLoopbackAudio(l, r, n, getRecGainLinear(), sr);
+            });
+        }
+    } else {
+        if (loopbackCapture_.isRunning()) {
+            loopbackCapture_.stop();
+        }
+        sampleMem_.setMonitorInputMode(recInputMode_);
+    }
+}
+
 void MpcOsController::enterMode(OperatingMode newMode) {
     if (newMode != mode_) {
         prevMode_ = mode_;
@@ -117,6 +140,7 @@ void MpcOsController::enterMode(OperatingMode newMode) {
     }
     modePending_ = false;
     seqEng_.setSongPlaybackMode(mode_ == OperatingMode::Song);
+    syncLoopbackCaptureState();
 }
 
 // ============================================================================
@@ -255,6 +279,7 @@ void MpcOsController::onPadReleased(int physicalPad0to11) {
 
 void MpcOsController::handleModePadShortcut(int physicalPad0to11) {
     modePending_ = false;
+    flashTicks_ = 0;
     switch (physicalPad0to11) {
         case 0:  enterMode(OperatingMode::Slider);   break; // PAD 1: SLIDER
         case 1:  enterMode(OperatingMode::Load);     break; // PAD 2: LOAD
@@ -427,7 +452,8 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
         case HardwareButton::Stop:
             eraseHeld_ = false;
             seqEng_.clearAllRealTimeErasePads();
-            if (sampleMem_.isRecording() || sampleMem_.isArmed()) {
+            if (sampleMem_.isRecording() || sampleMem_.isArmed() ||
+                (mode_ == OperatingMode::Record && sampleMem_.getRecordedSeconds() > 0.02f)) {
                 handleDoIt(); // Stop & commit audio recording!
             } else {
                 seqEng_.stop();
@@ -517,7 +543,7 @@ void MpcOsController::onMainVolumeChanged(float norm0to1) {
 }
 
 void MpcOsController::onRecGainChanged(float norm0to1) {
-    recGainNorm_ = std::clamp(norm0to1, 0.0f, 1.0f);
+    recGainNorm_.store(std::clamp(norm0to1, 0.0f, 1.0f));
 }
 
 void MpcOsController::onIncomingMidiNote(int channel, int note, int velocity, bool isNoteOn) {
@@ -554,16 +580,7 @@ void MpcOsController::handleCancel() {
 void MpcOsController::handleDoIt() {
     switch (mode_) {
         case OperatingMode::Record: {
-            if (!sampleMem_.isArmed() && !sampleMem_.isRecording()) {
-                sampleMem_.armRecording(recInputMode_, static_cast<float>(recThresholdDb_), static_cast<float>(recMaxSec_));
-                if (recInputMode_ == RecordInputMode::MainOutResample) {
-                    sampleMem_.startRecordingNow();
-                    if (!seqEng_.isPlaying()) seqEng_.play(true);
-                }
-                setStatusFlash("SAMPLING ARMED!", "PLAY OR DO IT", 30);
-            } else if (sampleMem_.isArmed() && !sampleMem_.isRecording()) {
-                sampleMem_.startRecordingNow();
-            } else {
+            if (sampleMem_.isRecording() || sampleMem_.getRecordedSeconds() > 0.02f) {
                 char nm[20];
                 std::snprintf(nm, sizeof(nm), "REC_%03d", recCounter_++);
                 int newIdx = -1;
@@ -576,6 +593,18 @@ void MpcOsController::handleDoIt() {
                 } else {
                     setStatusFlash("RECORD EMPTY", "CHECK INPUT", 35);
                 }
+            } else if (!sampleMem_.isArmed()) {
+                sampleMem_.armRecording(recInputMode_, static_cast<float>(recThresholdDb_), static_cast<float>(recMaxSec_));
+                syncLoopbackCaptureState();
+                if (recInputMode_ == RecordInputMode::MainOutResample) {
+                    sampleMem_.startRecordingNow();
+                    if (!seqEng_.isPlaying()) seqEng_.play(true);
+                }
+                setStatusFlash("SAMPLING ARMED!",
+                               (recInputMode_ == RecordInputMode::PcLoopback) ? "PLAY PC AUDIO!" : "PLAY OR DO IT",
+                               30);
+            } else {
+                sampleMem_.startRecordingNow();
             }
             break;
         }
@@ -760,10 +789,16 @@ void MpcOsController::adjustField(int delta) {
             break;
 
         case OperatingMode::Record:
-            if (fieldIdx_ == 0) recInputMode_ = static_cast<RecordInputMode>((static_cast<int>(recInputMode_) + (delta > 0 ? 1 : 3)) % 4);
-            else if (fieldIdx_ == 1) recThresholdDb_ = std::clamp(recThresholdDb_ + delta, -60, 0);
-            else if (fieldIdx_ == 2) recMaxSec_ = std::clamp(recMaxSec_ + delta, 1, 60);
-            else if (fieldIdx_ == 3) recGainNorm_ = std::clamp(recGainNorm_ + delta * 0.02f, 0.0f, 1.0f);
+            if (fieldIdx_ == 0) {
+                recInputMode_ = static_cast<RecordInputMode>((static_cast<int>(recInputMode_) + (delta > 0 ? 1 : 4)) % 5);
+                syncLoopbackCaptureState();
+            } else if (fieldIdx_ == 1) {
+                recThresholdDb_ = std::clamp(recThresholdDb_ + delta, -60, 0);
+            } else if (fieldIdx_ == 2) {
+                recMaxSec_ = std::clamp(recMaxSec_ + delta, 1, 60);
+            } else if (fieldIdx_ == 3) {
+                recGainNorm_.store(std::clamp(recGainNorm_.load() + delta * 0.02f, 0.0f, 1.0f));
+            }
             break;
 
         case OperatingMode::Trim: {
@@ -1122,15 +1157,23 @@ LcdState MpcOsController::buildLcdState() const {
         }
 
         case OperatingMode::Record: {
-            const char* inStr = (recInputMode_ == RecordInputMode::StereoLR) ? "STEREO"
-                              : (recInputMode_ == RecordInputMode::MonoL ? "MONO L"
-                              : (recInputMode_ == RecordInputMode::MonoR ? "MONO R" : "MAIN O"));
+            const char* inStr = (recInputMode_ == RecordInputMode::StereoLR)        ? "STEREO"
+                              : (recInputMode_ == RecordInputMode::MonoL            ? "MONO L"
+                              : (recInputMode_ == RecordInputMode::MonoR            ? "MONO R"
+                              : (recInputMode_ == RecordInputMode::MainOutResample  ? "MAIN O"
+                                                                                    : "PC AUD")));
             int bars = std::clamp(static_cast<int>(sampleMem_.getInputMeterPeak() * 10.0f), 0, 8);
             std::string meter(static_cast<size_t>(bars), '#');
             meter += std::string(static_cast<size_t>(8 - bars), '-');
             if (sampleMem_.isRecording()) {
                 std::snprintf(l1, sizeof(l1), "REC! %4.1fs %s", sampleMem_.getRecordedSeconds(), inStr);
                 std::snprintf(l2, sizeof(l2), "IN:[%s]STOP", meter.c_str());
+            } else if (sampleMem_.getRecordedSeconds() > 0.02f) {
+                std::snprintf(l1, sizeof(l1), "DONE %4.1fs %s", sampleMem_.getRecordedSeconds(), inStr);
+                std::snprintf(l2, sizeof(l2), "PRESS [DO IT]   ");
+            } else if (sampleMem_.isArmed()) {
+                std::snprintf(l1, sizeof(l1), "ARM:%-6s T:%3d", inStr, recThresholdDb_);
+                std::snprintf(l2, sizeof(l2), "IN:[%s]WAIT", meter.c_str());
             } else {
                 std::snprintf(l1, sizeof(l1), "REC:%-6s T:%3d", inStr, recThresholdDb_);
                 std::snprintf(l2, sizeof(l2), "M:[%s]%2ds", meter.c_str(), recMaxSec_);

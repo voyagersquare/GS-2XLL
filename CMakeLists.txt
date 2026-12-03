@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GS2XLL VERSION 1.1.1 LANGUAGES C CXX)
+project(GS2XLL VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -90,6 +90,8 @@ target_sources(GS2XLL
         Source/Engine/SequencerEngine.h
         Source/Engine/MpcFileFormat.cpp
         Source/Engine/MpcFileFormat.h
+        Source/Engine/WasapiLoopbackCapture.cpp
+        Source/Engine/WasapiLoopbackCapture.h
         Source/Engine/MpcOsController.cpp
         Source/Engine/MpcOsController.h
         Source/UI/LayoutMetrics.h
@@ -126,6 +128,7 @@ target_link_libraries(GS2XLL
         GS2XLLAssets
         juce::juce_audio_utils
         juce::juce_dsp
+        $<$<BOOL:${WIN32}>:ole32>
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -144,6 +147,7 @@ target_sources(gs2xll_engine_test
         Source/Engine/EffectsEngine.cpp
         Source/Engine/SequencerEngine.cpp
         Source/Engine/MpcFileFormat.cpp
+        Source/Engine/WasapiLoopbackCapture.cpp
         Source/Engine/MpcOsController.cpp
 )
 target_include_directories(gs2xll_engine_test PRIVATE Source Source/Engine)
@@ -153,4 +157,5 @@ target_link_libraries(gs2xll_engine_test
         juce::juce_audio_formats
         juce::juce_audio_basics
         juce::juce_core
+        $<$<BOOL:${WIN32}>:ole32>
 )

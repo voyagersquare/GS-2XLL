@@ -289,6 +289,42 @@ int main() {
         std::cout << "  ERASE (Pad-Only, SHIFT+UNDO, Live Real-Time Latch, Track Clear) passed.\n";
     }
 
+    // 12. Verify PC AUDIO (WASAPI Loopback) Recording, Threshold Trigger & 48kHz -> 44.1kHz Stereo Resampling
+    {
+        os.setSelectedPadGlobal(11); // Pad A12
+        os.onButtonPressed(HardwareButton::Mode);
+        os.onPadPressed(3, 100); // PAD 4 = RECORD
+        os.onPadReleased(3);
+        check(os.getMode() == OperatingMode::Record, "Entered RECORD mode");
+        auto recLcd = os.buildLcdState();
+        check(recLcd.line1.find("PC AUD") != std::string::npos, "RECORD defaults to PC AUD loopback");
+
+        // Arm via DO IT (12 LEVELS)
+        os.onButtonPressed(HardwareButton::TwelveLevels);
+        check(mem.isArmed() && !mem.isRecording(), "PC AUDIO armed and waiting for threshold");
+
+        // Feed 0.5 seconds of 48 kHz stereo audio via processLoopbackAudio
+        const int lbFrames = 24000;
+        std::vector<float> lbL(lbFrames, 0.0f), lbR(lbFrames, 0.0f);
+        for (int i = 0; i < lbFrames; ++i) {
+            lbL[static_cast<size_t>(i)] = 0.55f * std::sin(2.0f * 3.14159265f * 440.0f * i / 48000.0f);
+            lbR[static_cast<size_t>(i)] = 0.45f * std::sin(2.0f * 3.14159265f * 660.0f * i / 48000.0f);
+        }
+        mem.processLoopbackAudio(lbL.data(), lbR.data(), lbFrames, os.getRecGainLinear(), 48000.0);
+        check(mem.isRecording(), "Threshold auto-triggered PC AUDIO recording");
+        check(std::abs(mem.getRecordedSeconds() - 0.5f) < 0.05f, "Recorded ~0.5s at 48 kHz");
+
+        // Stop & commit via STOP -> auto-assigned to Pad A12 & enters TRIM!
+        os.onButtonPressed(HardwareButton::Stop);
+        check(os.getMode() == OperatingMode::Trim, "Committed PC AUDIO recording & entered TRIM");
+        int newIdx = os.currentProgram().pads[11].layers[0].sampleIndex;
+        auto recSmp = mem.getSample(newIdx);
+        check(recSmp != nullptr && recSmp->isStereo, "Committed PC AUDIO sample is stereo");
+        check(std::abs(static_cast<int>(recSmp->left.size()) - 22050) < 64, "Resampled 48kHz -> 44.1kHz accurately");
+        check(peakAbs(recSmp->left) > 0.35f && peakAbs(recSmp->right) > 0.30f, "Recorded stereo peaks valid");
+        std::cout << "  PC AUDIO (WASAPI Loopback 48kHz -> 44.1kHz Stereo) recording passed.\n";
+    }
+
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";
     return 0;
 }

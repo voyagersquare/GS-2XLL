@@ -22,7 +22,9 @@
 - **Instant Audio & MIDI Setup**: Press **`F12`**, click **`Options → Audio/MIDI Settings...`** in the title bar, or navigate on the hardware LCD to **`MODE + PAD 8 [OTHER]` → `AUDIO/ASIO` → `[DO IT]`** to choose your ASIO/WASAPI driver, buffer size, sample rate, audio inputs/outputs, and MIDI controller ports.
 
 ### Sampling, Sample Editing & Export (`RECORD`, `TRIM`, `LOAD`, `SAVE`)
-- **Live Audio Sampling & Resampling (`MODE + PAD 4 [RECORD]`)**: Capture audio from Stereo L/R, Mono L, Mono R external inputs (with `REC GAIN` knob & threshold trigger) or internal **MAIN OUT Resampling**.
+- **Live PC Audio Loopback & External Sampling (`MODE + PAD 4 [RECORD]`)**:
+  - **`PC AUD` (Native Windows 11 WASAPI Loopback)**: Sample any sound playing on your computer (YouTube, Spotify, Chrome, VLC, DAWs, games) directly onto any pad — works even when GS-2XLL runs on **ASIO** and even when **`Mute audio input`** is checked (zero feedback, no VB-Cable or Stereo Mix required!), automatically resampled to 16-bit / 44.1 kHz stereo.
+  - **External & Resampling Inputs**: Stereo L/R, Mono L, Mono R external audio inputs (with `REC GAIN` knob & threshold trigger) plus internal **MAIN OUT Resampling**.
 - **Sample Editing (`MODE + PAD 5 [TRIM]`)**: Non-graphical numeric Start, End, Loop Point, Loop ON/OFF, audition shortcuts (`PAD 9 PLAY ALL`, `PAD 10 PLAY LOOP`, `PAD 11 PLAY TO`, `PAD 12 PLAY FROM`), plus destructive DSP tools: **Normalize**, **Reverse**, **Discard**, **Extract**, and **Time Stretch**.
 - **Full-Sequence Offline WAV Bounce (`MODE + PAD 3 [SAVE]` → `BOUNCE WAV`)**: Render the entire active sequence (with FX1, FX2, Master EQ/Compressor, swing, and 1.5s FX tail) directly to a **16-bit / 44.1 kHz Stereo WAV** master file.
 - **Akai MPC File Compatibility (`.PGM`, `.MID`/`.SEQ`, `.WAV`)**:

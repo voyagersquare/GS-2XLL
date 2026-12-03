@@ -226,7 +226,8 @@ enum class RecordInputMode : int {
     StereoLR = 0,
     MonoL,
     MonoR,
-    MainOutResample
+    MainOutResample,
+    PcLoopback
 };
 
 // ============================================================================

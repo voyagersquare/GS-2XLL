@@ -912,7 +912,8 @@ void SampleMemory::armRecording(RecordInputMode mode, float thresholdDb, float m
     recMode_.store(mode);
     float threshLin = std::pow(10.0f, std::clamp(thresholdDb, -60.0f, 0.0f) / 20.0f);
     recThresholdLinear_.store(threshLin);
-    recMaxSamples_ = std::max(4410, static_cast<int>(maxSeconds * 48000.0f));
+    recMaxSeconds_ = std::clamp(maxSeconds, 0.5f, 60.0f);
+    recMaxSamples_ = std::max(4410, static_cast<int>(recMaxSeconds_ * 48000.0f));
     recBufL_.clear();
     recBufR_.clear();
     recBufL_.reserve(static_cast<size_t>(recMaxSamples_));
@@ -938,6 +939,9 @@ void SampleMemory::processRecordAudio(const float* inL, const float* inR,
                                       const float* mainL, const float* mainR,
                                       int numSamples, float recGainLinear, double hostSampleRate) {
     RecordInputMode mode = recMode_.load();
+    if (mode == RecordInputMode::PcLoopback) {
+        return; // Fed directly by WasapiLoopbackCapture thread at native Windows mix rate
+    }
     float peak = 0.0f;
 
     const bool armed  = recArmed_.load();
@@ -971,9 +975,12 @@ void SampleMemory::processRecordAudio(const float* inL, const float* inR,
     std::unique_lock<std::mutex> lock(recMutex_, std::try_to_lock);
     if (!lock.owns_lock()) return;
 
-    recHostRate_ = hostSampleRate;
+    const double sr = (hostSampleRate > 1000.0) ? hostSampleRate : 44100.0;
+    recHostRate_ = sr;
+    recHostRateAtomic_.store(sr);
+    const int maxLimit = std::max(4410, static_cast<int>(recMaxSeconds_ * static_cast<float>(sr)));
     for (int i = 0; i < numSamples; ++i) {
-        if (static_cast<int>(recBufL_.size()) >= recMaxSamples_) {
+        if (static_cast<int>(recBufL_.size()) >= maxLimit) {
             recActive_.store(false);
             recArmed_.store(false);
             break;
@@ -989,6 +996,51 @@ void SampleMemory::processRecordAudio(const float* inL, const float* inR,
             else if (mode == RecordInputMode::MonoR) { l = r = rawR; }
             else                                     { l = rawL; r = rawR; }
         }
+        recBufL_.push_back(quantize16Bit(l));
+        recBufR_.push_back(quantize16Bit(r));
+    }
+    recordedSamples_.store(static_cast<int>(recBufL_.size()));
+}
+
+void SampleMemory::processLoopbackAudio(const float* lbL, const float* lbR,
+                                        int numSamples, float recGainLinear, double loopbackSampleRate) {
+    if (recMode_.load() != RecordInputMode::PcLoopback || numSamples <= 0) return;
+
+    float peak = 0.0f;
+    const bool armed   = recArmed_.load();
+    bool active        = recActive_.load();
+    const float thresh = recThresholdLinear_.load();
+
+    for (int i = 0; i < numSamples; ++i) {
+        float l = (lbL ? lbL[i] : 0.0f) * recGainLinear;
+        float r = (lbR ? lbR[i] : l) * recGainLinear;
+        float mag = std::max(std::abs(l), std::abs(r));
+        if (mag > peak) peak = mag;
+        if (armed && !active && mag >= thresh) {
+            active = true;
+            recActive_.store(true);
+        }
+    }
+    // Smooth meter decay when idle packets arrive
+    float prevPeak = inputMeterPeak_.load();
+    inputMeterPeak_.store(std::max(peak, prevPeak * 0.72f));
+
+    if (!active) return;
+
+    std::lock_guard<std::mutex> lock(recMutex_);
+    const double sr = (loopbackSampleRate > 1000.0) ? loopbackSampleRate : 48000.0;
+    recHostRate_ = sr;
+    recHostRateAtomic_.store(sr);
+    const int maxLimit = std::max(4410, static_cast<int>(recMaxSeconds_ * static_cast<float>(sr)));
+
+    for (int i = 0; i < numSamples; ++i) {
+        if (static_cast<int>(recBufL_.size()) >= maxLimit) {
+            recActive_.store(false);
+            recArmed_.store(false);
+            break;
+        }
+        float l = (lbL ? lbL[i] : 0.0f) * recGainLinear;
+        float r = (lbR ? lbR[i] : l) * recGainLinear;
         recBufL_.push_back(quantize16Bit(l));
         recBufR_.push_back(quantize16Bit(r));
     }
@@ -1014,7 +1066,9 @@ void SampleMemory::stopRecordingAndCommit(const std::string& sampleName, int& ou
 
     auto item = std::make_shared<SampleItem>();
     item->name = sampleName;
-    item->isStereo = (mode == RecordInputMode::StereoLR || mode == RecordInputMode::MainOutResample);
+    item->isStereo = (mode == RecordInputMode::StereoLR ||
+                      mode == RecordInputMode::MainOutResample ||
+                      mode == RecordInputMode::PcLoopback);
     item->isFlashPreset = false;
     item->sampleRate = kNativeSampleRate;
 

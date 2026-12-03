@@ -6,8 +6,10 @@
 #include "VoiceEngine.h"
 #include "EffectsEngine.h"
 #include "SequencerEngine.h"
+#include "WasapiLoopbackCapture.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -30,6 +32,7 @@ public:
                     VoiceEngine& voiceEng,
                     EffectsEngine& fxEng,
                     SequencerEngine& seqEng);
+    ~MpcOsController();
 
     void setMidiOutCallback(MidiOutCallback cb) { onMidiOut_ = std::move(cb); }
     void setFileDialogCallback(FileDialogRequest cb) { onFileDialog_ = std::move(cb); }
@@ -73,7 +76,7 @@ public:
     float getMainVolumeLinear() const;
     float getRecGainLinear() const;
     float getMainVolumeNorm() const { return mainVolumeNorm_; }
-    float getRecGainNorm() const    { return recGainNorm_; }
+    float getRecGainNorm() const    { return recGainNorm_.load(); }
     float getQLinkNorm() const      { return currentProgram().qLink.currentSlider; }
 
     // UI Snapshots
@@ -92,6 +95,7 @@ public:
 
 private:
     void enterMode(OperatingMode newMode);
+    void syncLoopbackCaptureState();
     void handleModePadShortcut(int physicalPad0to11);
     void handleDoIt();
     void handleCancel();
@@ -133,14 +137,14 @@ private:
 
     // Hardware continuous controls
     float mainVolumeNorm_    = 0.80f;
-    float recGainNorm_       = 0.50f;
+    std::atomic<float> recGainNorm_{ 0.50f };
     float masterLevelDb_     = 0.0f;  // -12..+6 dB (OTHER mode)
     int padSensitivity_      = 10;    // 1..16 (OTHER mode)
     int padVelCurve_         = 1;     // 0=LIN, 1=EXP, 2=LOG, 3=FIX
     PowerSourceMode powerMode_ = PowerSourceMode::AcAdapter;
 
-    // RECORD mode settings
-    RecordInputMode recInputMode_ = RecordInputMode::StereoLR;
+    // RECORD mode settings (defaults to native Windows 11 PC AUDIO loopback!)
+    RecordInputMode recInputMode_ = RecordInputMode::PcLoopback;
     int recThresholdDb_           = -28; // -60..0 dB
     int recMaxSec_                = 10;  // 1..60 s
     int recCounter_               = 1;
@@ -167,6 +171,7 @@ private:
     MidiOutCallback onMidiOut_;
     FileDialogRequest onFileDialog_;
     AudioSettingsRequest onAudioSettings_;
+    WasapiLoopbackCapture loopbackCapture_;
 };
 
 } // namespace gs2xll

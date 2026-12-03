@@ -79,13 +79,21 @@ public:
     bool isArmed() const { return recArmed_.load(); }
     bool isRecording() const { return recActive_.load(); }
     float getInputMeterPeak() const { return inputMeterPeak_.load(); }
-    float getRecordedSeconds() const { return recordedSamples_.load() / static_cast<float>(kNativeSampleRate); }
+    float getRecordedSeconds() const {
+        double sr = recHostRateAtomic_.load();
+        return (sr > 0.0) ? static_cast<float>(recordedSamples_.load() / sr) : 0.0f;
+    }
     RecordInputMode getRecordMode() const { return recMode_.load(); }
 
-    // Called from audio thread during processBlock
+    // Called from audio thread during processBlock (ignored when in PcLoopback mode)
+    void setMonitorInputMode(RecordInputMode mode) { recMode_.store(mode); }
     void processRecordAudio(const float* inL, const float* inR,
                             const float* mainL, const float* mainR,
                             int numSamples, float recGainLinear, double hostSampleRate);
+
+    // Called from Windows WASAPI Loopback capture thread when RecordInputMode::PcLoopback is active
+    void processLoopbackAudio(const float* lbL, const float* lbR,
+                              int numSamples, float recGainLinear, double loopbackSampleRate);
 
 private:
     static float quantize16Bit(float s);
@@ -99,10 +107,12 @@ private:
     // Live Recording / Resampling state
     std::atomic<bool> recArmed_{ false };
     std::atomic<bool> recActive_{ false };
-    std::atomic<RecordInputMode> recMode_{ RecordInputMode::StereoLR };
+    std::atomic<RecordInputMode> recMode_{ RecordInputMode::PcLoopback };
     std::atomic<float> recThresholdLinear_{ 0.02f };
     std::atomic<float> inputMeterPeak_{ 0.0f };
     std::atomic<int> recordedSamples_{ 0 };
+    std::atomic<double> recHostRateAtomic_{ 44100.0 };
+    float recMaxSeconds_ = 10.0f;
     int recMaxSamples_ = 44100 * 30;
     std::mutex recMutex_;
     std::vector<float> recBufL_;
