@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include <algorithm>
+#include <cmath>
 
 namespace gs2xll {
 
@@ -102,8 +103,24 @@ GS2XLLAudioProcessorEditor::GS2XLLAudioProcessorEditor(GS2XLLAudioProcessor& p)
     setWantsKeyboardFocus(true);
     setResizable(true, true);
     getConstrainer()->setFixedAspectRatio(Layout::kAspectRatio);
-    setResizeLimits(750, 500, 1800, 1200);
-    setSize(Layout::kDefaultW, Layout::kDefaultH);
+    setResizeLimits(750, 500, 2400, 1600);
+
+    int initW = Layout::kDefaultW;
+    int initH = Layout::kDefaultH;
+    if (const auto* disp = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+        const auto area = disp->userArea;
+        const int maxW = std::max(750, area.getWidth() - 32);
+        const int maxH = std::max(500, area.getHeight() - 72); // Room for title bar + input mute bar
+        if (initW > maxW) {
+            initW = maxW;
+            initH = static_cast<int>(std::lround(initW / Layout::kAspectRatio));
+        }
+        if (initH > maxH) {
+            initH = maxH;
+            initW = static_cast<int>(std::lround(initH * Layout::kAspectRatio));
+        }
+    }
+    setSize(initW, initH);
 
     startTimerHz(30);
 }

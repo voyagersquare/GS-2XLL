@@ -35,9 +35,9 @@ struct NormCenterSize {
 
 namespace Layout {
 
-constexpr float kAspectRatio = 1.5f; // 1200 x 800 (266mm x 177.33mm)
-constexpr int   kDefaultW    = 1080;
-constexpr int   kDefaultH    = 720;
+constexpr float kAspectRatio = 1.5f; // 1440 x 960 (266mm x 177.33mm)
+constexpr int   kDefaultW    = 1440;
+constexpr int   kDefaultH    = 960;
 
 constexpr NormRect kLcdRect { 0.2760f, 0.1045f, 0.2345f, 0.0715f };
 
