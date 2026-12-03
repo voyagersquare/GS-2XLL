@@ -6,6 +6,7 @@
 #include "VoiceEngine.h"
 #include "EffectsEngine.h"
 #include "SequencerEngine.h"
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <string>

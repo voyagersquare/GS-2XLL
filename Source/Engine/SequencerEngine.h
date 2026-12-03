@@ -2,7 +2,9 @@
 
 #include "MpcTypes.h"
 #include "ProgramModel.h"
+#include <algorithm>
 #include <array>
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <mutex>
