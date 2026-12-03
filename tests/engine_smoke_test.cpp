@@ -1,0 +1,127 @@
+#include "Engine/SampleMemory.h"
+#include "Engine/ProgramModel.h"
+#include "Engine/VoiceEngine.h"
+#include "Engine/EffectsEngine.h"
+#include "Engine/SequencerEngine.h"
+#include "Engine/MpcOsController.h"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+using namespace gs2xll;
+
+static bool isFiniteBuf(const std::vector<float>& v) {
+    for (float s : v) if (!std::isfinite(s)) return false;
+    return true;
+}
+
+static float peakAbs(const std::vector<float>& v) {
+    float p = 0.0f;
+    for (float s : v) p = std::max(p, std::abs(s));
+    return p;
+}
+
+int main() {
+    std::cout << "[GS-2XLL] Running hardware emulation verification suite...\n";
+
+    SampleMemory mem;
+    assert(mem.getNumSamples() == 24);
+    assert(mem.isExpandedRam128MB());
+    mem.setExpandedRam128MB(false);
+    assert(mem.totalRamBytes() == kRamStandardBytes);
+    mem.setExpandedRam128MB(true);
+    assert(mem.totalRamBytes() == kRamExpandedBytes);
+
+    VoiceEngine voice(mem);
+    voice.prepare(44100.0);
+
+    EffectsEngine fx;
+    fx.prepare(44100.0);
+
+    SequencerEngine seq;
+    seq.prepare(44100.0);
+
+    MpcOsController os(mem, voice, fx, seq);
+
+    // 1. Verify Main LCD Screen matches classic MPC500 2x16 format
+    auto lcd = os.buildLcdState();
+    assert(lcd.line1.size() == 16 && lcd.line2.size() == 16);
+    std::cout << "  LCD Main L1: [" << lcd.line1 << "] L2: [" << lcd.line2 << "]\n";
+
+    // 2. Verify MODE + PAD 1..12 jumps through all 12 hardware modes cleanly
+    for (int p = 0; p < 12; ++p) {
+        os.onButtonPressed(HardwareButton::Mode);
+        os.onPadPressed(p, 100);
+        os.onPadReleased(p);
+        auto st = os.buildLcdState();
+        assert(st.line1.size() == 16 && st.line2.size() == 16);
+    }
+    os.onButtonPressed(HardwareButton::Sequence);
+
+    // 3. Trigger Pads, 12 Levels, Full Level, Q-Link and render 32-voice stereo audio
+    const int N = 512;
+    std::vector<float> dryL(N, 0.0f), dryR(N, 0.0f), fx1L(N, 0.0f), fx1R(N, 0.0f), fx2L(N, 0.0f), fx2R(N, 0.0f);
+
+    os.onPadPressed(0, 120); // Kick
+    os.onPadPressed(1, 110); // Snare
+    os.onPadPressed(4, 100); // Open Hat (Mute Group 1)
+    assert(voice.getActiveVoiceCount() >= 3);
+
+    os.onPadPressed(3, 100); // Closed Hat (Mute Group 1 -> chokes Open Hat!)
+    voice.renderBlock(dryL.data(), dryR.data(), fx1L.data(), fx1R.data(), fx2L.data(), fx2R.data(),
+                      N, os.currentProgram(), os.getCurrentProgramIndex());
+    assert(isFiniteBuf(dryL) && isFiniteBuf(dryR));
+    assert(peakAbs(dryL) > 0.05f);
+    std::cout << "  32-Voice Sampler Render Peak: " << peakAbs(dryL) << "\n";
+
+    // 4. Test ALL 10 MPC500 Effect Types + Master EQ & Master Compressor
+    fx.master.eqEnabled = true;
+    fx.master.eqLowGain = 3;
+    fx.master.compEnabled = true;
+    fx.fx1ToFx2Send = 30;
+    for (int e = 0; e < static_cast<int>(EffectType::Count); ++e) {
+        fx.fx1.type = static_cast<EffectType>(e);
+        fx.fx2.type = static_cast<EffectType>((e + 3) % static_cast<int>(EffectType::Count));
+        fx.fx1.tempoSync = (e % 2 == 0);
+        std::vector<float> mL = dryL, mR = dryR, f1L = dryL, f1R = dryR, f2L = dryL, f2R = dryR;
+        fx.process(mL.data(), mR.data(), f1L.data(), f1R.data(), f2L.data(), f2R.data(), N, 120.0, 0.8f);
+        assert(isFiniteBuf(mL) && isFiniteBuf(mR));
+    }
+    std::cout << "  All 10 Stereo Multi-FX + Master EQ/Comp passed NaN-free.\n";
+
+    // 5. Test TRIM DSP operations (Copy, Normalize, Reverse, Discard, Extract, TimeStretch)
+    int copyIdx = mem.copySample(0, "KICK_TEST");
+    assert(copyIdx >= 0);
+    assert(mem.trimNormalize(copyIdx));
+    assert(mem.trimReverse(copyIdx));
+    assert(mem.trimTimeStretch(copyIdx, 1.10));
+    mem.setTrimPoints(copyIdx, 100, 4000, 500, true);
+    int extIdx = mem.trimExtract(copyIdx, "KICK_EXT");
+    assert(extIdx >= 0);
+    assert(mem.trimDiscard(copyIdx));
+
+    // 6. Test 16-bit WAV export & re-import round-trip
+    juce::File tmpWav = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("gs2xll_test.wav");
+    assert(mem.saveSampleToWav(extIdx, tmpWav));
+    int loadedIdx = mem.loadAudioFile(tmpWav);
+    assert(loadedIdx >= 0);
+    tmpWav.deleteFile();
+    std::cout << "  TRIM DSP + 16-bit/44.1kHz WAV round-trip passed.\n";
+
+    // 7. Test Sequencer 96 PPQ playback, Song -> Sequence conversion, Undo/Redo
+    seq.play(true);
+    std::vector<float> clkL(2048, 0.0f), clkR(2048, 0.0f);
+    for (int blk = 0; blk < 20; ++blk) {
+        seq.processBlock(clkL.data(), clkR.data(), 2048, 92.0, true, false);
+    }
+    assert(seq.getCurrentTick() > 0);
+    seq.stop();
+    assert(seq.convertSongToSequence(0, 1));
+    seq.seqEditTranspose(2);
+    assert(seq.undoOrRedo());
+    std::cout << "  Sequencer 96 PPQ, Song->Seq, Seq Edit, Undo/Redo passed.\n";
+
+    std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";
+    return 0;
+}

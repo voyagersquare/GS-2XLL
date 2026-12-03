@@ -1,0 +1,9 @@
+build/
+cmake-build-*/
+*.blend1
+*.blend2
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.idea/
