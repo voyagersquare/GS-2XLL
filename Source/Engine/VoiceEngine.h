@@ -65,6 +65,7 @@ public:
 
     void prepare(double sampleRate);
     void resetAllVoices();
+    void chokeAllVoices();
 
     // Trigger a pad from a program (handles 4-way velocity layers, Full Level, 12 Levels, Mute Groups, Mono/Poly)
     void triggerPad(const DrumProgram& program, int programIdx, int padIndex,

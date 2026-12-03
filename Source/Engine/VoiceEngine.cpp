@@ -201,14 +201,21 @@ void VoiceEngine::releasePad(int programIdx, int padIndex) {
     }
 }
 
+void VoiceEngine::chokeAllVoices() {
+    std::lock_guard<std::mutex> lock(voiceMutex_);
+    for (auto& v : voices_) {
+        if (v.active) v.choking = true;
+    }
+}
+
 void VoiceEngine::auditionSample(int sampleIndex, AuditionMode mode) {
     std::lock_guard<std::mutex> lock(voiceMutex_);
     auto smp = sampleMemory_.getSample(sampleIndex);
     if (!smp || smp->lengthSamples() <= 1) return;
 
-    // Choke any previous audition voice (programIndex == -1)
+    // Choke ALL currently playing voices (both prior audition AND pad hits) so TRIM stays 100% clean!
     for (auto& v : voices_) {
-        if (v.active && v.programIndex == -1) v.choking = true;
+        if (v.active) v.choking = true;
     }
 
     Voice* v = allocateVoice();

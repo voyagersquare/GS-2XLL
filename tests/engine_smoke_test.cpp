@@ -412,17 +412,28 @@ int main() {
         int purged = os.purgeUnusedSamplesFromMemory();
         check(purged >= 1 && mem.getNumSamples() == countPrePurge - purged, "Purge removed unused RAM samples");
 
-        // Verify TRIM -> DEL via DO IT (12 LEVELS) permanently removes selected sample
-        const int countPreTrimDel = mem.getNumSamples();
+        // Verify repeated pad triggers in TRIM mode never stack/multiply voices!
         os.onButtonPressed(HardwareButton::Mode);
         os.onPadPressed(4, 100); // PAD 5 = TRIM
         os.onPadReleased(4);
+        voice.resetAllVoices();
+        std::vector<float> tDryL(512, 0.0f), tDryR(512, 0.0f), tF1L(512, 0.0f), tF1R(512, 0.0f), tF2L(512, 0.0f), tF2R(512, 0.0f);
+        for (int hit = 0; hit < 6; ++hit) {
+            os.onPadPressed(1, 110); // Pad A02 repeatedly in TRIM mode
+            os.onPadReleased(1);
+            voice.renderBlock(tDryL.data(), tDryR.data(), tF1L.data(), tF1R.data(), tF2L.data(), tF2R.data(),
+                              512, os.currentProgram(), os.getCurrentProgramIndex());
+        }
+        check(voice.getActiveVoiceCount() <= 1, "TRIM mode pad hits cut previous voice (never stack/multiply!)");
+
+        // Verify TRIM -> DEL via DO IT (12 LEVELS) permanently removes selected sample
+        const int countPreTrimDel = mem.getNumSamples();
         for (int i = 0; i < 5; ++i) os.onButtonPressed(HardwareButton::CursorRight); // Field 5 = EditAction
         // Cycle to action 6 (DEL)
         for (int i = 0; i < 6; ++i) os.onDataWheelTurned(+1);
         os.onButtonPressed(HardwareButton::TwelveLevels); // DO IT -> DEL!
         check(mem.getNumSamples() == countPreTrimDel - 1, "TRIM -> DEL removed sample from RAM");
-        std::cout << "  Permanent RAM Delete, 24-Program Remap, Clear Pad & Purge Unused passed.\n";
+        std::cout << "  Permanent RAM Delete, 24-Program Remap, Clear Pad, Purge & Non-Stacking TRIM passed.\n";
     }
 
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";

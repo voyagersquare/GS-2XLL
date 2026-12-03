@@ -220,12 +220,13 @@ void MpcOsController::onPadPressed(int physicalPad0to11, int velocity) {
         return;
     }
 
-    // 4. TRIM mode audition pads: PAD 9 (PLAY ALL), PAD 10 (PLAY LOOP), PAD 11 (PLAY TO), PAD 12 (PLAY FROM)
+    // 4. TRIM mode: ALWAYS cut previous playback before auditioning or triggering any pad so audio never stacks!
     if (mode_ == OperatingMode::Trim) {
         if (physicalPad0to11 == 8)  { voiceEng_.auditionSample(selectedSampleIdx_, AuditionMode::PlayAll);  return; }
         if (physicalPad0to11 == 9)  { voiceEng_.auditionSample(selectedSampleIdx_, AuditionMode::PlayLoop); return; }
         if (physicalPad0to11 == 10) { voiceEng_.auditionSample(selectedSampleIdx_, AuditionMode::PlayTo);   return; }
         if (physicalPad0to11 == 11) { voiceEng_.auditionSample(selectedSampleIdx_, AuditionMode::PlayFrom); return; }
+        voiceEng_.chokeAllVoices();
     }
 
     // 4b. KEEP OR RETRY screen: pressing any pad picks optional Pad target & auditions the take!
@@ -895,7 +896,7 @@ void MpcOsController::adjustField(int delta) {
             selectedSampleIdx_ = std::clamp(selectedSampleIdx_, 0, numS - 1);
             auto smp = sampleMem_.getSample(selectedSampleIdx_);
             if (!smp) break;
-            int step = std::max(64, smp->lengthSamples() / 100);
+            int step = std::max(128, smp->lengthSamples() / 250);
             if (fieldIdx_ == 0) selectedSampleIdx_ = std::clamp(selectedSampleIdx_ + (delta > 0 ? 1 : -1), 0, numS - 1);
             else if (fieldIdx_ == 1) sampleMem_.setTrimPoints(selectedSampleIdx_, smp->startSample + delta * step, smp->endSample, smp->loopStart, smp->loopEnabled);
             else if (fieldIdx_ == 2) sampleMem_.setTrimPoints(selectedSampleIdx_, smp->startSample, smp->endSample + delta * step, smp->loopStart, smp->loopEnabled);

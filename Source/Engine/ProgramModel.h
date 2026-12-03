@@ -45,8 +45,8 @@ struct PadProgram {
     int velToAttack   = 0;                // 0..100
     int velToStart    = 0;                // 0..100
 
-    // Voice Overlap & Mute Group
-    VoiceOverlap voiceOverlap = VoiceOverlap::Poly;
+    // Voice Overlap & Mute Group (authentic MPC500 default: MONO cuts previous hit on same pad)
+    VoiceOverlap voiceOverlap = VoiceOverlap::Mono;
     int muteGroup             = 0;        // 0 = OFF, 1..32 = Choke Group
 
     // FX Send Routing
