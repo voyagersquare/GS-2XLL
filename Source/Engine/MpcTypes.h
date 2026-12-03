@@ -55,7 +55,8 @@ enum class OperatingMode : int {
     TrackMute,          // [TRACK MUTE]
     Status,             // [STATUS]
     TwelveLevelsSetup,  // [12 LEVELS]
-    EraseScreen         // [ERASE/UNDO] when stopped
+    EraseScreen,        // [ERASE/UNDO] when stopped
+    RecordKeep          // Authentic MPC500 "Keep or Retry" screen after stopping audio recording
 };
 
 // ============================================================================

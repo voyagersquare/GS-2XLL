@@ -289,9 +289,11 @@ int main() {
         std::cout << "  ERASE (Pad-Only, SHIFT+UNDO, Live Real-Time Latch, Track Clear) passed.\n";
     }
 
-    // 12. Verify PC AUDIO (WASAPI Loopback) Recording, Threshold Trigger & 48kHz -> 44.1kHz Stereo Resampling
+    // 12. Verify PC AUDIO (WASAPI Loopback) Recording + Authentic MPC500 RAM-First KEEP / RETRY Flow
     {
-        os.setSelectedPadGlobal(11); // Pad A12
+        const int pad11OrigSample = os.currentProgram().pads[11].layers[0].sampleIndex;
+        const int countBeforeRec  = mem.getNumSamples();
+        os.setSelectedPadGlobal(11); // Pad A12 (must NOT be overwritten by default!)
         os.onButtonPressed(HardwareButton::Mode);
         os.onPadPressed(3, 100); // PAD 4 = RECORD
         os.onPadReleased(3);
@@ -299,11 +301,8 @@ int main() {
         auto recLcd = os.buildLcdState();
         check(recLcd.line1.find("PC AUD") != std::string::npos, "RECORD defaults to PC AUD loopback");
 
-        // Arm via DO IT (12 LEVELS)
-        os.onButtonPressed(HardwareButton::TwelveLevels);
-        check(mem.isArmed() && !mem.isRecording(), "PC AUDIO armed and waiting for threshold");
-
-        // Feed 0.5 seconds of 48 kHz stereo audio via processLoopbackAudio
+        // 12a. First take -> STOP -> KEEP/RETRY screen -> CANCEL (RETRY) discards take from RAM!
+        os.onButtonPressed(HardwareButton::TwelveLevels); // Arm
         const int lbFrames = 24000;
         std::vector<float> lbL(lbFrames, 0.0f), lbR(lbFrames, 0.0f);
         for (int i = 0; i < lbFrames; ++i) {
@@ -314,15 +313,32 @@ int main() {
         check(mem.isRecording(), "Threshold auto-triggered PC AUDIO recording");
         check(std::abs(mem.getRecordedSeconds() - 0.5f) < 0.05f, "Recorded ~0.5s at 48 kHz");
 
-        // Stop & commit via STOP -> auto-assigned to Pad A12 & enters TRIM!
         os.onButtonPressed(HardwareButton::Stop);
-        check(os.getMode() == OperatingMode::Trim, "Committed PC AUDIO recording & entered TRIM");
-        int newIdx = os.currentProgram().pads[11].layers[0].sampleIndex;
-        auto recSmp = mem.getSample(newIdx);
+        check(os.getMode() == OperatingMode::RecordKeep, "STOP enters authentic MPC500 KEEP / RETRY screen");
+        auto keepLcd = os.buildLcdState();
+        check(keepLcd.line2.find("Pad:OFF") != std::string::npos, "KEEP defaults to Pad:OFF (RAM only)");
+        check(os.currentProgram().pads[11].layers[0].sampleIndex == pad11OrigSample, "Pad A12 untouched before KEEP");
+
+        // Press CANCEL (FULL LEVEL) -> RETRY discards take from RAM and returns to RECORD
+        os.onButtonPressed(HardwareButton::FullLevel);
+        check(os.getMode() == OperatingMode::Record, "CANCEL (RETRY) returns to RECORD");
+        check(mem.getNumSamples() == countBeforeRec, "RETRY discarded bad take from RAM");
+
+        // 12b. Second take -> STOP -> KEEP (Pad:OFF default) -> stored in RAM ONLY, Pad A12 untouched!
+        os.onButtonPressed(HardwareButton::TwelveLevels); // Arm
+        mem.processLoopbackAudio(lbL.data(), lbR.data(), lbFrames, os.getRecGainLinear(), 48000.0);
+        os.onButtonPressed(HardwareButton::Stop);
+        check(os.getMode() == OperatingMode::RecordKeep, "Second take enters KEEP / RETRY");
+        os.onButtonPressed(HardwareButton::TwelveLevels); // DO IT -> KEEP in RAM only!
+        check(os.getMode() == OperatingMode::Trim, "KEEP enters TRIM on new RAM sample");
+        check(mem.getNumSamples() == countBeforeRec + 1, "Kept sample stored in RAM");
+        check(os.currentProgram().pads[11].layers[0].sampleIndex == pad11OrigSample, "Pad A12 still untouched (RAM-only KEEP)");
+
+        auto recSmp = mem.getSample(mem.getNumSamples() - 1);
         check(recSmp != nullptr && recSmp->isStereo, "Committed PC AUDIO sample is stereo");
         check(std::abs(static_cast<int>(recSmp->left.size()) - 22050) < 64, "Resampled 48kHz -> 44.1kHz accurately");
         check(peakAbs(recSmp->left) > 0.35f && peakAbs(recSmp->right) > 0.30f, "Recorded stereo peaks valid");
-        std::cout << "  PC AUDIO (WASAPI Loopback 48kHz -> 44.1kHz Stereo) recording passed.\n";
+        std::cout << "  PC AUDIO + MPC500 RAM-First KEEP / RETRY (48kHz -> 44.1kHz) passed.\n";
     }
 
     // 13. Verify Permanent RAM Delete, Index Remapping Across Programs, Clear Pad & Purge Unused RAM

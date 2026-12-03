@@ -155,6 +155,8 @@ private:
     int recThresholdDb_           = -28; // -60..0 dB
     int recMaxSec_                = 10;  // 1..60 s
     int recCounter_               = 1;
+    int pendingRecSampleIdx_      = -1;  // Sample in RAM awaiting KEEP / RETRY
+    int keepAssignPad_            = -1;  // -1 = OFF (RAM only!), 0..47 = optional Pad A01..D12
 
     // TRIM mode edit action selection
     int trimActionIdx_            = 0; // 0=NORM, 1=REV, 2=DISCARD, 3=EXTRACT, 4=STRETCH-, 5=STRETCH+

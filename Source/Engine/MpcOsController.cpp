@@ -195,6 +195,15 @@ void MpcOsController::onPadPressed(int physicalPad0to11, int velocity) {
         if (physicalPad0to11 == 11) { voiceEng_.auditionSample(selectedSampleIdx_, AuditionMode::PlayFrom); return; }
     }
 
+    // 4b. KEEP OR RETRY screen: pressing any pad picks optional Pad target & auditions the take!
+    if (mode_ == OperatingMode::RecordKeep) {
+        keepAssignPad_ = globalPad;
+        if (pendingRecSampleIdx_ >= 0) {
+            voiceEng_.auditionSample(pendingRecSampleIdx_, AuditionMode::PlayAll);
+        }
+        return;
+    }
+
     // 5. ERASE screen pad selection (when stopped: hit any pad to erase ONLY that pad!)
     if (mode_ == OperatingMode::EraseScreen && !seqEng_.isPlaying()) {
         selectedPadGlobal_ = globalPad;
@@ -328,7 +337,8 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
                 eraseHeld_ = false;
                 seqEng_.clearAllRealTimeErasePads();
                 setStatusFlash("REAL-TIME ERASE", "OFF", 20);
-            } else if (mode_ == OperatingMode::Record || mode_ == OperatingMode::Trim ||
+            } else if (mode_ == OperatingMode::Record || mode_ == OperatingMode::RecordKeep ||
+                       mode_ == OperatingMode::Trim ||
                        mode_ == OperatingMode::Load || mode_ == OperatingMode::Save ||
                        mode_ == OperatingMode::SeqEdit || mode_ == OperatingMode::EraseScreen ||
                        mode_ == OperatingMode::TwelveLevelsSetup) {
@@ -340,7 +350,8 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
 
         case HardwareButton::TwelveLevels:
             // Also acts as [DO IT] inside action modes!
-            if (mode_ == OperatingMode::Record || mode_ == OperatingMode::Trim ||
+            if (mode_ == OperatingMode::Record || mode_ == OperatingMode::RecordKeep ||
+                mode_ == OperatingMode::Trim ||
                 mode_ == OperatingMode::Load || mode_ == OperatingMode::Save ||
                 mode_ == OperatingMode::SeqEdit || mode_ == OperatingMode::EraseScreen ||
                 mode_ == OperatingMode::Other || mode_ == OperatingMode::Song) {
@@ -442,11 +453,19 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
             break;
 
         case HardwareButton::PlayStart:
-            seqEng_.play(true);
+            if (mode_ == OperatingMode::RecordKeep && pendingRecSampleIdx_ >= 0) {
+                voiceEng_.auditionSample(pendingRecSampleIdx_, AuditionMode::PlayAll);
+            } else {
+                seqEng_.play(true);
+            }
             break;
 
         case HardwareButton::Play:
-            seqEng_.play(false);
+            if (mode_ == OperatingMode::RecordKeep && pendingRecSampleIdx_ >= 0) {
+                voiceEng_.auditionSample(pendingRecSampleIdx_, AuditionMode::PlayAll);
+            } else {
+                seqEng_.play(false);
+            }
             break;
 
         case HardwareButton::Stop:
@@ -498,7 +517,8 @@ void MpcOsController::onButtonReleased(HardwareButton /*btn*/) {
 }
 
 void MpcOsController::triggerDoIt() {
-    if (mode_ == OperatingMode::Record || mode_ == OperatingMode::Trim ||
+    if (mode_ == OperatingMode::Record || mode_ == OperatingMode::RecordKeep ||
+        mode_ == OperatingMode::Trim ||
         mode_ == OperatingMode::Load || mode_ == OperatingMode::Save ||
         mode_ == OperatingMode::SeqEdit || mode_ == OperatingMode::EraseScreen ||
         mode_ == OperatingMode::Other || mode_ == OperatingMode::Song) {
@@ -568,7 +588,16 @@ void MpcOsController::onIncomingMidiNote(int channel, int note, int velocity, bo
 // DO IT / CANCEL Action Execution (Authentic MPC500 Hardware Confirm Flow)
 // ============================================================================
 void MpcOsController::handleCancel() {
-    if (mode_ == OperatingMode::Record) {
+    if (mode_ == OperatingMode::RecordKeep) {
+        if (pendingRecSampleIdx_ >= 0) {
+            deleteSampleFromMemory(pendingRecSampleIdx_);
+            pendingRecSampleIdx_ = -1;
+        }
+        keepAssignPad_ = -1;
+        setStatusFlash("RETRY RECORD", "TAKE DISCARDED", 30);
+        enterMode(OperatingMode::Record);
+        return;
+    } else if (mode_ == OperatingMode::Record) {
         sampleMem_.cancelRecording();
         setStatusFlash("RECORD CANCELED", "RETURN TO MAIN", 25);
     } else if (mode_ == OperatingMode::TwelveLevelsSetup) {
@@ -586,10 +615,13 @@ void MpcOsController::handleDoIt() {
                 int newIdx = -1;
                 sampleMem_.stopRecordingAndCommit(nm, newIdx);
                 if (newIdx >= 0) {
-                    selectedSampleIdx_ = newIdx;
-                    currentProgram().pads[static_cast<size_t>(selectedPadGlobal_)].layers[0].sampleIndex = newIdx;
-                    setStatusFlash("RECORDED SAMPLE", std::string(nm) + "->" + padName(selectedPadGlobal_), 45);
-                    enterMode(OperatingMode::Trim);
+                    // Authentic MPC500: sample is saved in RAM first (Pad:OFF by default),
+                    // then user confirms KEEP (with optional pad assign) or CANCEL (RETRY)!
+                    pendingRecSampleIdx_ = newIdx;
+                    selectedSampleIdx_   = newIdx;
+                    keepAssignPad_       = -1; // OFF = RAM only (never overwrites existing pads!)
+                    flashTicks_          = 0;  // Show KEEP / RETRY screen immediately
+                    enterMode(OperatingMode::RecordKeep);
                 } else {
                     setStatusFlash("RECORD EMPTY", "CHECK INPUT", 35);
                 }
@@ -605,6 +637,27 @@ void MpcOsController::handleDoIt() {
                                30);
             } else {
                 sampleMem_.startRecordingNow();
+            }
+            break;
+        }
+
+        case OperatingMode::RecordKeep: {
+            if (pendingRecSampleIdx_ >= 0) {
+                auto smp = sampleMem_.getSample(pendingRecSampleIdx_);
+                std::string nm = smp ? smp->name : "SAMPLE";
+                selectedSampleIdx_ = pendingRecSampleIdx_;
+                if (keepAssignPad_ >= 0 && keepAssignPad_ < kPadsPerProgram) {
+                    currentProgram().pads[static_cast<size_t>(keepAssignPad_)].layers[0].sampleIndex = pendingRecSampleIdx_;
+                    selectedPadGlobal_ = keepAssignPad_;
+                    setStatusFlash("KEPT IN RAM!", nm + "->" + padName(keepAssignPad_), 45);
+                } else {
+                    setStatusFlash("KEPT IN RAM!", nm + " (RAM)", 45);
+                }
+                pendingRecSampleIdx_ = -1;
+                keepAssignPad_       = -1;
+                enterMode(OperatingMode::Trim);
+            } else {
+                enterMode(OperatingMode::MainSequence);
             }
             break;
         }
@@ -950,6 +1003,10 @@ void MpcOsController::adjustField(int delta) {
 
         case OperatingMode::EraseScreen:
             eraseScope_ = (eraseScope_ + (delta > 0 ? 1 : 2)) % 3;
+            break;
+
+        case OperatingMode::RecordKeep:
+            keepAssignPad_ = std::clamp(keepAssignPad_ + (delta > 0 ? 1 : -1), -1, kPadsPerProgram - 1);
             break;
 
         default:
@@ -1517,6 +1574,16 @@ LcdState MpcOsController::buildLcdState() const {
             std::snprintf(l2, sizeof(l2), "[DO IT] / CANCEL");
             st.cursorRow = 0; st.cursorColStart = 6; st.cursorColEnd = 16;
             break;
+
+        case OperatingMode::RecordKeep: {
+            auto smp = sampleMem_.getSample(pendingRecSampleIdx_);
+            std::string nm = smp ? smp->name : "REC_SMP";
+            std::string pStr = (keepAssignPad_ >= 0) ? padName(keepAssignPad_) : "OFF";
+            std::snprintf(l1, sizeof(l1), "KEEP:%-11.11s", nm.c_str());
+            std::snprintf(l2, sizeof(l2), "Pad:%-3.3s  [DO IT]", pStr.c_str());
+            st.cursorRow = 1; st.cursorColStart = 4; st.cursorColEnd = 7;
+            break;
+        }
     }
 
     if (eraseHeld_ && seqEng_.isPlaying()) {
