@@ -160,6 +160,33 @@ int main() {
         std::cout << "  Akai .PGM (10,756B + WAVs) & 96 PPQ .MID/.SEQ round-trip passed.\n";
     }
 
+    // 9. Regression test: exact user repro (PAD -> PLAY -> REC -> PAD hit during recording!)
+    {
+        os.onPadPressed(0, 110);
+        os.onPadReleased(0);
+        os.onButtonPressed(HardwareButton::Play);
+        os.onButtonPressed(HardwareButton::Rec);
+        assert(seq.isPlaying() && seq.isRecording());
+
+        // Advance audio clock and hit pads while recording
+        std::vector<float> recClkL(512, 0.0f), recClkR(512, 0.0f);
+        seq.processBlock(recClkL.data(), recClkR.data(), 512, 92.0, true, false);
+        os.onPadPressed(0, 118);
+        os.onPadReleased(0);
+        seq.processBlock(recClkL.data(), recClkR.data(), 512, 92.0, true, false);
+        os.onPadPressed(1, 105);
+        os.onPadReleased(1);
+
+        // Also test Overdub punch-in + pad hit
+        os.onButtonPressed(HardwareButton::Overdub);
+        assert(seq.isOverdubbing());
+        os.onPadPressed(3, 96);
+        os.onPadReleased(3);
+        os.onButtonPressed(HardwareButton::Stop);
+        assert(!seq.isPlaying());
+        std::cout << "  Live Recording (PAD -> PLAY -> REC -> PAD & OVERDUB) passed.\n";
+    }
+
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";
     return 0;
 }

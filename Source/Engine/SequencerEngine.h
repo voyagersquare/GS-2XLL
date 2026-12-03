@@ -190,6 +190,7 @@ public:
     int midiInChannel = 0; // 0 = OMNI, 1..16
 
 private:
+    int getTotalEventCountUnlocked() const;
     int quantizeTick(int rawTick, int totalTicks) const;
     void triggerClick(bool accented);
     void scheduleNoteOff(int trackIdx, int programIdx, int padIdx, int midiNote, int midiCh, bool isDrum, int offTick);
@@ -254,7 +255,7 @@ private:
 
     TriggerCallback onTrigger_;
     ReleaseCallback onRelease_;
-    mutable std::mutex seqMutex_;
+    mutable std::recursive_mutex seqMutex_;
 };
 
 } // namespace gs2xll

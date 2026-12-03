@@ -33,13 +33,13 @@ void SequencerEngine::prepare(double sampleRate) {
 }
 
 void SequencerEngine::setCallbacks(TriggerCallback onTrigger, ReleaseCallback onRelease) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     onTrigger_ = std::move(onTrigger);
     onRelease_ = std::move(onRelease);
 }
 
 void SequencerEngine::buildFactoryDemoSequence() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     auto& seq = sequences_[0];
     seq.name = "BoomBap_92";
     seq.numBars = 2;
@@ -114,7 +114,7 @@ void SequencerEngine::buildFactoryDemoSequence() {
 }
 
 void SequencerEngine::setCurrentSequenceIndex(int idx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     currentSeq_ = std::clamp(idx, 0, kMaxSequences - 1);
     if (!playing_) {
         playheadTick_ = 0.0;
@@ -123,12 +123,12 @@ void SequencerEngine::setCurrentSequenceIndex(int idx) {
 }
 
 void SequencerEngine::setCurrentTrackIndex(int idx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     currentTrack_ = std::clamp(idx, 0, kTracksPerSequence - 1);
 }
 
 void SequencerEngine::setCurrentSongIndex(int idx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     currentSong_ = std::clamp(idx, 0, kMaxSongs - 1);
     currentSongStep_ = 0;
     songStepRepeatCounter_ = 0;
@@ -139,12 +139,12 @@ double SequencerEngine::getTempo() const {
 }
 
 void SequencerEngine::setTempo(double bpm) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     sequences_[static_cast<size_t>(currentSeq_)].tempo = std::clamp(bpm, 30.0, 300.0);
 }
 
 void SequencerEngine::setCurrentTick(int tick) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     int maxT = std::max(1, currentSequence().totalTicks());
     playheadTick_ = static_cast<double>(std::clamp(tick, 0, maxT - 1));
     lastProcessedTick_ = static_cast<int>(playheadTick_) - 1;
@@ -161,13 +161,17 @@ void SequencerEngine::getBarBeatTick(int& bar, int& beat, int& tick) const {
     tick = rem % tpb;
 }
 
-int SequencerEngine::getTotalEventCount() const {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+int SequencerEngine::getTotalEventCountUnlocked() const {
     int total = 0;
     for (const auto& s : sequences_) {
         for (const auto& t : s.tracks) total += static_cast<int>(t.events.size());
     }
     return total;
+}
+
+int SequencerEngine::getTotalEventCount() const {
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
+    return getTotalEventCountUnlocked();
 }
 
 bool SequencerEngine::isBeatFlash() const {
@@ -184,7 +188,7 @@ void SequencerEngine::pushUndoSnapshot() {
 }
 
 bool SequencerEngine::undoOrRedo() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (!hasUndo_) return false;
     if (!undoToggled_) {
         redoBackup_ = currentSequence();
@@ -198,7 +202,7 @@ bool SequencerEngine::undoOrRedo() {
 }
 
 void SequencerEngine::play(bool fromStart) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (recArmed_ || overdubArmed_) {
         bool isOvd = overdubArmed_;
         recArmed_ = false;
@@ -250,7 +254,7 @@ void SequencerEngine::play(bool fromStart) {
 }
 
 void SequencerEngine::stop() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     playing_ = false;
     recording_ = false;
     overdubbing_ = false;
@@ -269,7 +273,7 @@ void SequencerEngine::stop() {
 }
 
 void SequencerEngine::toggleRecArm() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (playing_) {
         // Punch-in / Punch-out during playback!
         if (recording_) {
@@ -286,7 +290,7 @@ void SequencerEngine::toggleRecArm() {
 }
 
 void SequencerEngine::toggleOverdubArm() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (playing_) {
         if (overdubbing_) {
             overdubbing_ = false;
@@ -303,7 +307,7 @@ void SequencerEngine::toggleOverdubArm() {
 
 void SequencerEngine::startRecord(bool overdub, bool fromStart) {
     {
-        std::lock_guard<std::mutex> lock(seqMutex_);
+        std::lock_guard<std::recursive_mutex> lock(seqMutex_);
         recArmed_ = !overdub;
         overdubArmed_ = overdub;
     }
@@ -333,9 +337,9 @@ int SequencerEngine::quantizeTick(int rawTick, int totalTicks) const {
 }
 
 void SequencerEngine::recordPadHit(int padIndex, int midiNote, int velocity) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (!playing_ || (!recording_ && !overdubbing_) || countInRemainingTicks_ > 0) return;
-    if (getTotalEventCount() >= kMaxSequencerEvents) return;
+    if (getTotalEventCountUnlocked() >= kMaxSequencerEvents) return;
 
     auto& seq = currentSequence();
     auto& tr  = seq.tracks[static_cast<size_t>(currentTrack_)];
@@ -355,27 +359,27 @@ void SequencerEngine::recordPadHit(int padIndex, int midiNote, int velocity) {
 }
 
 void SequencerEngine::erasePadInRealTime(int padIndex, bool held) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (padIndex >= 0 && padIndex < kPadsPerProgram) {
         realTimeErasePads_[static_cast<size_t>(padIndex)] = held;
     }
 }
 
 void SequencerEngine::setNoteRepeatHeld(bool held) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     noteRepeatHeld_ = held;
     if (!held) lastRepeatGridTick_ = -1;
 }
 
 void SequencerEngine::setPadHeldForRepeat(int padIndex, int midiNote, int velocity, bool held) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (padIndex >= 0 && padIndex < kPadsPerProgram) {
         heldPads_[static_cast<size_t>(padIndex)] = { held, midiNote, std::clamp(velocity, 1, 127) };
     }
 }
 
 double SequencerEngine::tapTempo(double nowSeconds) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (!tapTimes_.empty() && (nowSeconds - tapTimes_.back()) > 2.2) {
         tapTimes_.clear();
     }
@@ -396,7 +400,7 @@ double SequencerEngine::tapTempo(double nowSeconds) {
 }
 
 void SequencerEngine::stepLocate(int deltaSteps) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     int step = std::max(1, timingCorrectTicks(timingCorrect.noteValue));
     int total = currentSequence().totalTicks();
     int cur = static_cast<int>(playheadTick_);
@@ -406,7 +410,7 @@ void SequencerEngine::stepLocate(int deltaSteps) {
 }
 
 void SequencerEngine::eventLocate(int deltaEvents) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     const auto& evs = currentSequence().tracks[static_cast<size_t>(currentTrack_)].events;
     if (evs.empty()) return;
     int cur = static_cast<int>(playheadTick_);
@@ -428,7 +432,7 @@ void SequencerEngine::eventLocate(int deltaEvents) {
 }
 
 void SequencerEngine::barLocate(int deltaBars) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     int tBar = currentSequence().ticksPerBar();
     int total = currentSequence().totalTicks();
     int bar = static_cast<int>(playheadTick_) / tBar;
@@ -441,7 +445,7 @@ void SequencerEngine::barLocate(int deltaBars) {
 // SEQ EDIT Operations (Chapter 4 of MPC500 Manual)
 // ============================================================================
 void SequencerEngine::seqEditTranspose(int semitones) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
     for (auto& ev : tr.events) {
@@ -451,7 +455,7 @@ void SequencerEngine::seqEditTranspose(int semitones) {
 }
 
 void SequencerEngine::seqEditShiftTiming(int deltaTicks) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     int total = currentSequence().totalTicks();
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
@@ -463,21 +467,21 @@ void SequencerEngine::seqEditShiftTiming(int deltaTicks) {
 }
 
 void SequencerEngine::seqEditVelocityScale(int deltaVel) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
     for (auto& ev : tr.events) ev.velocity = std::clamp(ev.velocity + deltaVel, 1, 127);
 }
 
 void SequencerEngine::seqEditDurationScale(int deltaTicks) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
     for (auto& ev : tr.events) ev.duration = std::clamp(ev.duration + deltaTicks, 4, 1920);
 }
 
 void SequencerEngine::seqEditApplyTimingCorrect() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     int total = currentSequence().totalTicks();
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
@@ -486,21 +490,21 @@ void SequencerEngine::seqEditApplyTimingCorrect() {
 }
 
 void SequencerEngine::seqEditCopyTrack(int srcTrack, int dstTrack) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (srcTrack < 0 || srcTrack >= kTracksPerSequence || dstTrack < 0 || dstTrack >= kTracksPerSequence) return;
     pushUndoSnapshot();
     currentSequence().tracks[static_cast<size_t>(dstTrack)] = currentSequence().tracks[static_cast<size_t>(srcTrack)];
 }
 
 void SequencerEngine::seqEditClearTrack(int trackIdx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (trackIdx < 0 || trackIdx >= kTracksPerSequence) return;
     pushUndoSnapshot();
     currentSequence().tracks[static_cast<size_t>(trackIdx)].events.clear();
 }
 
 void SequencerEngine::seqEditCopyBars(int srcSeqIdx, int firstBar, int countBars, int dstSeqIdx, int afterBar) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (srcSeqIdx < 0 || srcSeqIdx >= kMaxSequences || dstSeqIdx < 0 || dstSeqIdx >= kMaxSequences) return;
     const auto& src = sequences_[static_cast<size_t>(srcSeqIdx)];
     auto& dst = sequences_[static_cast<size_t>(dstSeqIdx)];
@@ -522,7 +526,7 @@ void SequencerEngine::seqEditCopyBars(int srcSeqIdx, int firstBar, int countBars
 }
 
 void SequencerEngine::seqEditInsertBars(int beforeBar, int countBars) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     auto& seq = currentSequence();
     int tBar = seq.ticksPerBar();
@@ -537,7 +541,7 @@ void SequencerEngine::seqEditInsertBars(int beforeBar, int countBars) {
 }
 
 void SequencerEngine::seqEditDeleteBars(int firstBar, int countBars) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     auto& seq = currentSequence();
     if (seq.numBars <= 1) return;
@@ -557,13 +561,13 @@ void SequencerEngine::seqEditDeleteBars(int firstBar, int countBars) {
 }
 
 void SequencerEngine::seqEditCopySequence(int srcIdx, int dstIdx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (srcIdx < 0 || srcIdx >= kMaxSequences || dstIdx < 0 || dstIdx >= kMaxSequences) return;
     sequences_[static_cast<size_t>(dstIdx)] = sequences_[static_cast<size_t>(srcIdx)];
 }
 
 void SequencerEngine::seqEditDeleteSequence(int idx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (idx < 0 || idx >= kMaxSequences) return;
     sequences_[static_cast<size_t>(idx)] = Sequence();
     char buf[24];
@@ -575,7 +579,7 @@ void SequencerEngine::seqEditDeleteSequence(int idx) {
 // STEP EDIT & SONG Mode Operations (Chapters 5 & 6)
 // ============================================================================
 void SequencerEngine::stepInsertNote(int padIndex, int midiNote, int velocity, int durationTicks) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     pushUndoSnapshot();
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
     int tick = static_cast<int>(playheadTick_);
@@ -584,7 +588,7 @@ void SequencerEngine::stepInsertNote(int padIndex, int midiNote, int velocity, i
 }
 
 bool SequencerEngine::stepDeleteEventAtCursor() {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     auto& tr = currentSequence().tracks[static_cast<size_t>(currentTrack_)];
     int cur = static_cast<int>(playheadTick_);
     for (auto it = tr.events.begin(); it != tr.events.end(); ++it) {
@@ -598,7 +602,7 @@ bool SequencerEngine::stepDeleteEventAtCursor() {
 }
 
 void SequencerEngine::songAddStep(int songIdx, int seqIdx, int repeats) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (songIdx < 0 || songIdx >= kMaxSongs) return;
     auto& sg = songs_[static_cast<size_t>(songIdx)];
     if (static_cast<int>(sg.steps.size()) >= kMaxStepsPerSong) return;
@@ -606,7 +610,7 @@ void SequencerEngine::songAddStep(int songIdx, int seqIdx, int repeats) {
 }
 
 void SequencerEngine::songDeleteStep(int songIdx, int stepIdx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (songIdx < 0 || songIdx >= kMaxSongs) return;
     auto& sg = songs_[static_cast<size_t>(songIdx)];
     if (stepIdx >= 0 && stepIdx < static_cast<int>(sg.steps.size())) {
@@ -615,7 +619,7 @@ void SequencerEngine::songDeleteStep(int songIdx, int stepIdx) {
 }
 
 bool SequencerEngine::convertSongToSequence(int songIdx, int targetSeqIdx) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (songIdx < 0 || songIdx >= kMaxSongs || targetSeqIdx < 0 || targetSeqIdx >= kMaxSequences) return false;
     const auto& sg = songs_[static_cast<size_t>(songIdx)];
     if (sg.steps.empty()) return false;
@@ -670,7 +674,7 @@ void SequencerEngine::scheduleNoteOff(int trackIdx, int programIdx, int padIdx,
 
 void SequencerEngine::processBlock(float* clickOutL, float* clickOutR, int numSamples,
                                    double hostBpm, bool hostPlaying, bool useHostSync) {
-    std::lock_guard<std::mutex> lock(seqMutex_);
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
 
     if (useHostSync && hostBpm >= 30.0 && hostBpm <= 300.0) {
         sequences_[static_cast<size_t>(currentSeq_)].tempo = hostBpm;
