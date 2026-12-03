@@ -133,8 +133,8 @@ void WasapiLoopbackCapture::captureThreadFunc() {
         }
     }
 
-    // 1-second shared-mode loopback ring buffer (10,000,000 * 100ns)
-    const REFERENCE_TIME hnsRequestedDuration = 10000000;
+    // 2-second shared-mode loopback ring buffer (20,000,000 * 100ns) prevents any packet drops
+    const REFERENCE_TIME hnsRequestedDuration = 20000000;
     hr = audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
                                  AUDCLNT_STREAMFLAGS_LOOPBACK,
                                  hnsRequestedDuration,
@@ -164,17 +164,17 @@ void WasapiLoopbackCapture::captureThreadFunc() {
         return;
     }
 
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+
     std::vector<float> bufL;
     std::vector<float> bufR;
     bufL.reserve(4096);
     bufR.reserve(4096);
 
-    // Silence chunk (~10 ms) sent when Windows playback endpoint is completely idle
-    const int idleFrames = std::max(64, static_cast<int>(sr * 0.01));
-    std::vector<float> zeroBuf(static_cast<size_t>(idleFrames), 0.0f);
+    int emptyPolls = 0;
 
     while (running_.load()) {
-        Sleep(8);
+        Sleep(3);
 
         UINT32 packetLength = 0;
         hr = captureClient->GetNextPacketSize(&packetLength);
@@ -183,12 +183,18 @@ void WasapiLoopbackCapture::captureThreadFunc() {
         }
 
         if (packetLength == 0) {
-            // Keep VU meter decaying smoothly & maintain continuous timing during silent pauses
-            if (callback_) {
-                callback_(zeroBuf.data(), zeroBuf.data(), idleFrames, sr);
+            // NEVER inject fake zero frames into the recording buffer!
+            // WASAPI delivers contiguous 10 ms packets; empty poll simply means
+            // the next packet has not arrived yet. Only decay the VU meter after ~100 ms idle.
+            if (++emptyPolls >= 25) {
+                emptyPolls = 0;
+                if (callback_) {
+                    callback_(nullptr, nullptr, 0, sr);
+                }
             }
             continue;
         }
+        emptyPolls = 0;
 
         while (packetLength > 0 && running_.load()) {
             BYTE* pData = nullptr;

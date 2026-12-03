@@ -357,9 +357,12 @@ int main() {
         check(os.getMode() == OperatingMode::Record, "CANCEL (RETRY) returns to RECORD");
         check(mem.getNumSamples() == countBeforeRec, "RETRY discarded bad take from RAM");
 
-        // 12b. Second take -> STOP -> KEEP (Pad:OFF default) -> stored in RAM ONLY, Pad A12 untouched!
+        // 12b. Second take: stream 50 x 10ms (480-frame) 48kHz packets interleaved with idle polls -> ZERO chop/gaps!
         os.onButtonPressed(HardwareButton::TwelveLevels); // Arm
-        mem.processLoopbackAudio(lbL.data(), lbR.data(), lbFrames, os.getRecGainLinear(), 48000.0);
+        for (int pkt = 0; pkt < 50; ++pkt) {
+            mem.processLoopbackAudio(nullptr, nullptr, 0, os.getRecGainLinear(), 48000.0); // idle poll
+            mem.processLoopbackAudio(lbL.data() + pkt * 480, lbR.data() + pkt * 480, 480, os.getRecGainLinear(), 48000.0);
+        }
         os.onButtonPressed(HardwareButton::Stop);
         check(os.getMode() == OperatingMode::RecordKeep, "Second take enters KEEP / RETRY");
         os.onButtonPressed(HardwareButton::TwelveLevels); // DO IT -> KEEP in RAM only!
@@ -371,7 +374,13 @@ int main() {
         check(recSmp != nullptr && recSmp->isStereo, "Committed PC AUDIO sample is stereo");
         check(std::abs(static_cast<int>(recSmp->left.size()) - 22050) < 64, "Resampled 48kHz -> 44.1kHz accurately");
         check(peakAbs(recSmp->left) > 0.35f && peakAbs(recSmp->right) > 0.30f, "Recorded stereo peaks valid");
-        std::cout << "  PC AUDIO + MPC500 RAM-First KEEP / RETRY (48kHz -> 44.1kHz) passed.\n";
+        // Verify ZERO silent dropouts across every 256-sample window (regression test for choppy recording bug!)
+        for (size_t off = 256; off + 256 < recSmp->left.size(); off += 256) {
+            float winPeak = 0.0f;
+            for (size_t k = 0; k < 256; ++k) winPeak = std::max(winPeak, std::abs(recSmp->left[off + k]));
+            check(winPeak > 0.35f, "Zero silent gaps/chop in recorded PC AUDIO waveform");
+        }
+        std::cout << "  PC AUDIO + MPC500 RAM-First KEEP / RETRY (gapless 48kHz -> 44.1kHz) passed.\n";
     }
 
     // 13. Verify Permanent RAM Delete, Index Remapping Across Programs, Clear Pad & Purge Unused RAM

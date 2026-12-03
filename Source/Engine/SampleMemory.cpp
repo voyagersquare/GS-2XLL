@@ -27,14 +27,23 @@ void SampleMemory::resampleLinear(const std::vector<float>& src, double srcRate,
         return;
     }
     const double ratio = srcRate / dstRate;
-    const size_t outLen = std::max<size_t>(1, static_cast<size_t>(std::llround(src.size() / ratio)));
+    const size_t n = src.size();
+    const size_t outLen = std::max<size_t>(1, static_cast<size_t>(std::llround(n / ratio)));
     dst.resize(outLen);
     for (size_t i = 0; i < outLen; ++i) {
-        double pos = i * ratio;
-        size_t i0 = static_cast<size_t>(pos);
-        size_t i1 = std::min(i0 + 1, src.size() - 1);
-        float frac = static_cast<float>(pos - i0);
-        float v = src[i0] + (src[i1] - src[i0]) * frac;
+        const double pos = i * ratio;
+        const size_t i1 = std::min(static_cast<size_t>(pos), n - 1);
+        const size_t i0 = (i1 > 0) ? (i1 - 1) : 0;
+        const size_t i2 = std::min(i1 + 1, n - 1);
+        const size_t i3 = std::min(i1 + 2, n - 1);
+        const float t = static_cast<float>(pos - static_cast<double>(i1));
+        const float y0 = src[i0], y1 = src[i1], y2 = src[i2], y3 = src[i3];
+        // 4-point Catmull-Rom cubic interpolation
+        const float c0 = y1;
+        const float c1 = 0.5f * (y2 - y0);
+        const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        const float v = ((c3 * t + c2) * t + c1) * t + c0;
         dst[i] = quantize16Bit(v);
     }
 }
@@ -918,7 +927,7 @@ void SampleMemory::armRecording(RecordInputMode mode, float thresholdDb, float m
     float threshLin = std::pow(10.0f, std::clamp(thresholdDb, -60.0f, 0.0f) / 20.0f);
     recThresholdLinear_.store(threshLin);
     recMaxSeconds_ = std::clamp(maxSeconds, 0.5f, 60.0f);
-    recMaxSamples_ = std::max(4410, static_cast<int>(recMaxSeconds_ * 48000.0f));
+    recMaxSamples_ = std::max(4410, static_cast<int>(recMaxSeconds_ * 96000.0f));
     recBufL_.clear();
     recBufR_.clear();
     recBufL_.reserve(static_cast<size_t>(recMaxSamples_));
@@ -1009,7 +1018,11 @@ void SampleMemory::processRecordAudio(const float* inL, const float* inR,
 
 void SampleMemory::processLoopbackAudio(const float* lbL, const float* lbR,
                                         int numSamples, float recGainLinear, double loopbackSampleRate) {
-    if (recMode_.load() != RecordInputMode::PcLoopback || numSamples <= 0) return;
+    if (recMode_.load() != RecordInputMode::PcLoopback) return;
+    if (numSamples <= 0 || lbL == nullptr) {
+        inputMeterPeak_.store(inputMeterPeak_.load() * 0.65f);
+        return;
+    }
 
     float peak = 0.0f;
     const bool armed   = recArmed_.load();
