@@ -71,6 +71,8 @@ target_sources(GS2XLL
         Source/Engine/EffectsEngine.h
         Source/Engine/SequencerEngine.cpp
         Source/Engine/SequencerEngine.h
+        Source/Engine/MpcFileFormat.cpp
+        Source/Engine/MpcFileFormat.h
         Source/Engine/MpcOsController.cpp
         Source/Engine/MpcOsController.h
         Source/UI/LayoutMetrics.h
@@ -118,6 +120,7 @@ target_sources(gs2xll_engine_test
         Source/Engine/VoiceEngine.cpp
         Source/Engine/EffectsEngine.cpp
         Source/Engine/SequencerEngine.cpp
+        Source/Engine/MpcFileFormat.cpp
         Source/Engine/MpcOsController.cpp
 )
 target_include_directories(gs2xll_engine_test PRIVATE Source Source/Engine)

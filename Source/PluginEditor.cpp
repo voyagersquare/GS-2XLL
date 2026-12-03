@@ -302,38 +302,65 @@ void GS2XLLAudioProcessorEditor::openPadWavChooser(int physicalPadIdx) {
 }
 
 void GS2XLLAudioProcessorEditor::openFileDialog(bool isSave, int subtype) {
+    const int mode = subtype % 4;
     if (!isSave) {
-        if (subtype == 0) {
+        auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+        if (mode == 0) {
             int gPad = processor_.getOsController().getSelectedPadGlobal();
             activeChooser_ = std::make_unique<juce::FileChooser>(
                 "GS-2XLL Load Sample (WAV/AIFF/FLAC)", juce::File(), "*.wav;*.aif;*.aiff;*.flac");
-            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
             activeChooser_->launchAsync(flags, [this, gPad](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
                 if (f.existsAsFile()) processor_.getOsController().loadWavToPad(f, gPad);
             });
+        } else if (mode == 1) {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "GS-2XLL Load Akai MPC Program (.PGM)", juce::File(), "*.pgm;*.PGM");
+            activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
+                auto f = fc.getResult();
+                if (f.existsAsFile()) processor_.getOsController().loadPgmFile(f);
+            });
+        } else if (mode == 2) {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "GS-2XLL Load Sequence (.MID / .SEQ)", juce::File(), "*.mid;*.midi;*.seq;*.MID;*.SEQ");
+            activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
+                auto f = fc.getResult();
+                if (f.existsAsFile()) processor_.getOsController().loadSequenceFile(f);
+            });
         } else {
             activeChooser_ = std::make_unique<juce::FileChooser>(
                 "GS-2XLL Load Project", juce::File(), "*.gs2xll;*.json");
-            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
             activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
                 if (f.existsAsFile()) processor_.getOsController().loadProjectJson(f);
             });
         }
     } else {
-        if (subtype == 1) {
+        auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
+        if (mode == 0) {
             activeChooser_ = std::make_unique<juce::FileChooser>(
                 "GS-2XLL Save Sample (16-bit 44.1kHz WAV)", juce::File("sample.wav"), "*.wav");
-            auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
             activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
                 if (f != juce::File()) processor_.getOsController().saveCurrentSampleWav(f);
             });
+        } else if (mode == 1) {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "GS-2XLL Save Akai MPC Program (.PGM + Companion WAVs)", juce::File("program.pgm"), "*.pgm");
+            activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
+                auto f = fc.getResult();
+                if (f != juce::File()) processor_.getOsController().savePgmFile(f);
+            });
+        } else if (mode == 2) {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "GS-2XLL Save 96 PPQ Sequence (.MID / .SEQ)", juce::File("sequence.mid"), "*.mid;*.seq");
+            activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
+                auto f = fc.getResult();
+                if (f != juce::File()) processor_.getOsController().saveSequenceFile(f);
+            });
         } else {
             activeChooser_ = std::make_unique<juce::FileChooser>(
                 "GS-2XLL Save Project", juce::File("project.gs2xll"), "*.gs2xll");
-            auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
             activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
                 if (f != juce::File()) processor_.getOsController().saveProjectJson(f);

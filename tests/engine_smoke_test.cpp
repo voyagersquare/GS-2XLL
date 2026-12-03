@@ -3,6 +3,7 @@
 #include "Engine/VoiceEngine.h"
 #include "Engine/EffectsEngine.h"
 #include "Engine/SequencerEngine.h"
+#include "Engine/MpcFileFormat.h"
 #include "Engine/MpcOsController.h"
 #include <cassert>
 #include <cmath>
@@ -121,6 +122,43 @@ int main() {
     seq.seqEditTranspose(2);
     assert(seq.undoOrRedo());
     std::cout << "  Sequencer 96 PPQ, Song->Seq, Seq Edit, Undo/Redo passed.\n";
+
+    // 8. Test Akai MPC500/MPC1000 .PGM binary (exact 10,756 bytes) & 96 PPQ .MID/.SEQ round-trip
+    {
+        juce::File tmpDir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("gs2xll_pgm_test");
+        tmpDir.createDirectory();
+        juce::File pgmFile = tmpDir.getChildFile("KIT01.PGM");
+
+        auto& origProg = os.currentProgram();
+        origProg.pads[0].filterCutoff = 68;
+        origProg.pads[0].filterReso   = 35;
+        origProg.pads[3].muteGroup    = 1;
+        origProg.pads[1].fxBus        = FxBusSend::Fx2;
+        origProg.pads[1].fxSendLevel  = 42;
+
+        std::string status;
+        assert(MpcFileFormat::savePgmFile(pgmFile, origProg, mem, true, status));
+        assert(static_cast<size_t>(pgmFile.getSize()) == MpcFileFormat::kPgmFileSize);
+
+        SampleMemory freshMem;
+        DrumProgram reloadedProg;
+        assert(MpcFileFormat::loadPgmFile(pgmFile, reloadedProg, freshMem, status));
+        assert(reloadedProg.pads[0].filterCutoff == 68);
+        assert(reloadedProg.pads[0].filterReso   == 35);
+        assert(reloadedProg.pads[3].muteGroup    == 1);
+        assert(reloadedProg.pads[1].fxBus        == FxBusSend::Fx2);
+        assert(reloadedProg.pads[1].fxSendLevel  == 42);
+        assert(reloadedProg.pads[0].layers[0].sampleIndex >= 0);
+
+        juce::File seqFile = tmpDir.getChildFile("BOOMBAP.MID");
+        assert(MpcFileFormat::saveSequenceFile(seqFile, seq.currentSequence(), status));
+        Sequence reloadedSeq;
+        assert(MpcFileFormat::loadSequenceFile(seqFile, reloadedSeq, status));
+        assert(std::abs(reloadedSeq.tempo - 92.0) < 0.2);
+        assert(reloadedSeq.tracks[0].events.size() == seq.currentSequence().tracks[0].events.size());
+        tmpDir.deleteRecursively();
+        std::cout << "  Akai .PGM (10,756B + WAVs) & 96 PPQ .MID/.SEQ round-trip passed.\n";
+    }
 
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";
     return 0;

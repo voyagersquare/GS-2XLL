@@ -1,4 +1,5 @@
 #include "MpcOsController.h"
+#include "MpcFileFormat.h"
 #include <juce_core/juce_core.h>
 #include <algorithm>
 #include <cmath>
@@ -677,12 +678,12 @@ void MpcOsController::adjustField(int delta) {
             break;
 
         case OperatingMode::Load:
-            if (fieldIdx_ == 0) loadSaveAction_ = (loadSaveAction_ == 0) ? 3 : 0; // 0=WAV, 3=PROJ
+            if (fieldIdx_ == 0) loadSaveAction_ = (loadSaveAction_ + (delta > 0 ? 1 : 3)) % 4;
             else if (fieldIdx_ == 1) selectedPadGlobal_ = std::clamp(selectedPadGlobal_ + (delta > 0 ? 1 : -1), 0, kPadsPerProgram - 1);
             break;
 
         case OperatingMode::Save:
-            if (fieldIdx_ == 0) loadSaveAction_ = (loadSaveAction_ == 1) ? 2 : 1; // 1=WAV, 2=PROJ
+            if (fieldIdx_ == 0) loadSaveAction_ = (loadSaveAction_ + (delta > 0 ? 1 : 3)) % 4;
             else if (fieldIdx_ == 1) selectedSampleIdx_ = std::clamp(selectedSampleIdx_ + (delta > 0 ? 1 : -1), 0, std::max(0, sampleMem_.getNumSamples() - 1));
             break;
 
@@ -861,6 +862,34 @@ bool MpcOsController::saveCurrentSampleWav(const juce::File& destFile) {
     return ok;
 }
 
+bool MpcOsController::loadPgmFile(const juce::File& pgmFile) {
+    std::string msg;
+    bool ok = MpcFileFormat::loadPgmFile(pgmFile, currentProgram(), sampleMem_, msg);
+    setStatusFlash(ok ? "LOADED MPC .PGM" : "PGM LOAD ERROR", msg, 50);
+    return ok;
+}
+
+bool MpcOsController::savePgmFile(const juce::File& pgmFile) {
+    std::string msg;
+    bool ok = MpcFileFormat::savePgmFile(pgmFile, currentProgram(), sampleMem_, true, msg);
+    setStatusFlash(ok ? "SAVED MPC .PGM" : "PGM SAVE ERROR", msg, 50);
+    return ok;
+}
+
+bool MpcOsController::loadSequenceFile(const juce::File& seqFile) {
+    std::string msg;
+    bool ok = MpcFileFormat::loadSequenceFile(seqFile, seqEng_.currentSequence(), msg);
+    setStatusFlash(ok ? "LOADED SEQ/MID" : "SEQ LOAD ERROR", msg, 50);
+    return ok;
+}
+
+bool MpcOsController::saveSequenceFile(const juce::File& seqFile) {
+    std::string msg;
+    bool ok = MpcFileFormat::saveSequenceFile(seqFile, seqEng_.currentSequence(), msg);
+    setStatusFlash(ok ? "SAVED SEQ/MID" : "SEQ SAVE ERROR", msg, 50);
+    return ok;
+}
+
 bool MpcOsController::saveProjectJson(const juce::File& destFile) const {
     auto* root = new juce::DynamicObject();
     root->setProperty("format", "GS-2XLL_PROJECT_V1");
@@ -972,17 +1001,30 @@ LcdState MpcOsController::buildLcdState() const {
             break;
         }
 
-        case OperatingMode::Load:
-            std::snprintf(l1, sizeof(l1), "LOAD:%-11s", (loadSaveAction_ == 0) ? "WAV SAMPLE" : "PROJECT");
-            std::snprintf(l2, sizeof(l2), "Pad:%s [DO IT]", padName(selectedPadGlobal_).c_str());
+        case OperatingMode::Load: {
+            static const char* kLoadTypes[4] = { "WAV SAMPLE", "MPC .PGM  ", "SEQ .MID  ", "PROJECT   " };
+            std::snprintf(l1, sizeof(l1), "LOAD:%-11s", kLoadTypes[loadSaveAction_ % 4]);
+            if (loadSaveAction_ == 0)
+                std::snprintf(l2, sizeof(l2), "Pad:%s [DO IT]", padName(selectedPadGlobal_).c_str());
+            else
+                std::snprintf(l2, sizeof(l2), "PRESS [DO IT]   ");
             st.cursorRow = fieldIdx_;
             st.cursorColStart = 5; st.cursorColEnd = 15;
             break;
+        }
 
         case OperatingMode::Save: {
+            static const char* kSaveTypes[4] = { "16-BIT WAV", "MPC .PGM  ", "SEQ .MID  ", "PROJECT   " };
             auto smp = sampleMem_.getSample(selectedSampleIdx_);
-            std::snprintf(l1, sizeof(l1), "SAVE:%-11s", (loadSaveAction_ == 1) ? "16-BIT WAV" : "PROJECT");
-            std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", smp ? smp->name.c_str() : "EMPTY");
+            std::snprintf(l1, sizeof(l1), "SAVE:%-11s", kSaveTypes[loadSaveAction_ % 4]);
+            if (loadSaveAction_ == 0)
+                std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", smp ? smp->name.c_str() : "EMPTY");
+            else if (loadSaveAction_ == 1)
+                std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", prog.name.c_str());
+            else if (loadSaveAction_ == 2)
+                std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", seq.name.c_str());
+            else
+                std::snprintf(l2, sizeof(l2), "GS-2XLL  [DO IT]");
             st.cursorRow = fieldIdx_;
             st.cursorColStart = 0; st.cursorColEnd = 9;
             break;

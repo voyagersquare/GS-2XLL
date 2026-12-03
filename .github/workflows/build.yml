@@ -1,0 +1,118 @@
+name: Build GS-2XLL (Windows, macOS, Linux)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build & Test (${{ matrix.os_name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_name: Linux-x64
+            runner: ubuntu-24.04
+            cmake_gen: Ninja
+            artifact_suffix: linux-x64
+          - os_name: Windows-x64
+            runner: windows-latest
+            cmake_gen: Visual Studio 17 2022
+            artifact_suffix: windows-x64
+          - os_name: macOS-Universal
+            runner: macos-latest
+            cmake_gen: Ninja
+            artifact_suffix: macos
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux JUCE dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config \
+            libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev \
+            libgl1-mesa-dev libglu1-mesa-dev libcurl4-openssl-dev ladspa-sdk
+
+      - name: Install Ninja on macOS
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Cache JUCE FetchContent checkout
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-8.0.8-${{ runner.os }}
+
+      - name: Configure CMake (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          cmake -B build -G "${{ matrix.cmake_gen }}" -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build GS-2XLL (VST3, Standalone, Engine Tests)
+        run: cmake --build build --config Release --parallel
+
+      - name: Run C++ Engine Verification Suite (Unix)
+        if: runner.os != 'Windows'
+        run: ./build/gs2xll_engine_test_artefacts/Release/gs2xll_engine_test
+
+      - name: Run C++ Engine Verification Suite (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\build\gs2xll_engine_test_artefacts\Release\gs2xll_engine_test.exe
+
+      - name: Stage Release Bundle
+        shell: bash
+        run: |
+          mkdir -p dist/GS-2XLL-${{ matrix.artifact_suffix }}
+          cp -R build/GS2XLL_artefacts/Release/Standalone/* dist/GS-2XLL-${{ matrix.artifact_suffix }}/
+          cp -R build/GS2XLL_artefacts/Release/VST3/* dist/GS-2XLL-${{ matrix.artifact_suffix }}/
+          cp README.md LICENSE dist/GS-2XLL-${{ matrix.artifact_suffix }}/
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GS-2XLL-${{ matrix.artifact_suffix }}
+          path: dist/GS-2XLL-${{ matrix.artifact_suffix }}
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Zip platform bundles
+        run: |
+          cd release-assets
+          for dir in */; do
+            name="${dir%/}"
+            zip -r "../${name}.zip" "$name"
+          done
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: GS-2XLL-*.zip

@@ -43,9 +43,13 @@ public:
     void onRecGainChanged(float norm0to1);
     void onIncomingMidiNote(int channel, int note, int velocity, bool isNoteOn);
 
-    // Drag & Drop / External WAV File Loading directly to a pad
+    // Drag & Drop / External File Loading & Saving (WAV, Akai .PGM, .SEQ/.MID, Project)
     bool loadWavToPad(const juce::File& file, int globalPadIndex);
     bool saveCurrentSampleWav(const juce::File& destFile);
+    bool loadPgmFile(const juce::File& pgmFile);
+    bool savePgmFile(const juce::File& pgmFile);
+    bool loadSequenceFile(const juce::File& seqFile);
+    bool saveSequenceFile(const juce::File& seqFile);
     bool saveProjectJson(const juce::File& destFile) const;
     bool loadProjectJson(const juce::File& srcFile);
 

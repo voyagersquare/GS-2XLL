@@ -19,7 +19,10 @@
 ### Sampling & Sample Editing (`RECORD` & `TRIM`)
 - **Live Audio Sampling & Resampling (`MODE + PAD 4 [RECORD]`)**: Capture audio from Stereo L/R, Mono L, Mono R external inputs (with `REC GAIN` knob & threshold trigger) or internal **MAIN OUT Resampling**.
 - **Sample Editing (`MODE + PAD 5 [TRIM]`)**: Non-graphical numeric Start, End, Loop Point, Loop ON/OFF, audition shortcuts (`PAD 9 PLAY ALL`, `PAD 10 PLAY LOOP`, `PAD 11 PLAY TO`, `PAD 12 PLAY FROM`), plus destructive DSP tools: **Normalize**, **Reverse**, **Discard**, **Extract**, and **Time Stretch**.
-- **WAV / AIFF / FLAC Import & 16-bit WAV Export**: Load samples via `MODE + PAD 2 [LOAD]`, drag-and-drop audio files directly onto any pad, or right-click any pad. Save 16-bit/44.1 kHz WAV or `.gs2xll` projects via `MODE + PAD 3 [SAVE]`.
+- **Akai MPC File Compatibility (`.PGM`, `.MID`/`.SEQ`, `.WAV`)**:
+  - **Akai `.PGM` (MPC500 / MPC1000 / MPC2500 `MPC1000 PGM 1.00`, 10,756 bytes)**: Load and save complete drum programs (4 layers/pad, velocity ranges, tuning, filter, envelope, mute groups, FX sends, MIDI note map, Q-Link slider) with automatic companion 16-bit/44.1 kHz `.WAV` loading and export.
+  - **96 PPQ Multi-Track Sequences (`.MID` / `.SEQ`)**: Import and export 48-track sequences preserving tempo, time signature, track names, MIDI channels, velocities, and durations.
+  - **WAV / AIFF / FLAC Import & 16-bit WAV Export**: Load via `MODE + PAD 2 [LOAD]`, drag-and-drop audio files directly onto any pad, or right-click any pad. Save via `MODE + PAD 3 [SAVE]`.
 
 ### Pattern Sequencer & Performance
 - **96 PPQ Pattern-Based Sequencer**: **99 Sequences**, **48 Tracks per Sequence** (`DRUM` / `MIDI` across 16 MIDI channels), up to **100,000 events**, **20 Songs** (up to 250 steps per song + Song-to-Sequence conversion).
