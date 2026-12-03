@@ -226,8 +226,10 @@ void GS2XLLAudioProcessorEditor::timerCallback() {
             case HardwareButton::Overdub:   glow = lastLedState_.overdubLed;        col = juce::Colour(0xffff7722); break;
             case HardwareButton::Mode:      glow = lastLedState_.modePending;       col = juce::Colour(0xffe8c030); break;
             case HardwareButton::Shift:     glow = lastLedState_.shiftHeld;         col = juce::Colour(0xff66ccff); break;
-            case HardwareButton::Numeric:   glow = lastLedState_.numericMode;       col = juce::Colour(0xff48dd66); break;
-            case HardwareButton::TrackMute: glow = inTrackMute;                     col = juce::Colour(0xffff4444); break;
+            case HardwareButton::Numeric:    glow = lastLedState_.numericMode;       col = juce::Colour(0xff48dd66); break;
+            case HardwareButton::TrackMute:  glow = inTrackMute;                     col = juce::Colour(0xffff4444); break;
+            case HardwareButton::EraseUndo:  glow = lastLedState_.eraseActive;       col = juce::Colour(0xffff3322); break;
+            case HardwareButton::NoteRepeat: glow = lastLedState_.noteRepeat;        col = juce::Colour(0xffffaa22); break;
             default: break;
         }
         buttons_[i]->setLatchedGlow(glow, col);
@@ -239,7 +241,8 @@ void GS2XLLAudioProcessorEditor::timerCallback() {
 // ============================================================================
 // Computer Keyboard Mapping for Instant Playability!
 // Z,X,C = Pads 1..3 | A,S,D = Pads 4..6 | Q,W,E = Pads 7..9 | 1,2,3 = Pads 10..12
-// Space = Play/Stop | Arrows = Cursor | +/- = Data Wheel
+// Space = Play/Stop | Arrows = Cursor | +/- = Data Wheel | Enter = DO IT | Esc = CANCEL
+// Delete/Backspace = ERASE | Ctrl+Z = UNDO | F12 = Audio/ASIO Settings
 // ============================================================================
 static int keyCodeToPad(int keyCode) {
     switch (keyCode) {
@@ -261,8 +264,15 @@ static int keyCodeToPad(int keyCode) {
 
 bool GS2XLLAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
     auto& os = processor_.getOsController();
+
+    // Ctrl+Z = UNDO / REDO (check before Pad 1 'Z' mapping!)
+    if (key.getModifiers().isCommandDown() && (key.getKeyCode() == 'z' || key.getKeyCode() == 'Z')) {
+        os.triggerUndoRedo();
+        return true;
+    }
+
     int pad = keyCodeToPad(key.getKeyCode());
-    if (pad >= 0) {
+    if (pad >= 0 && !key.getModifiers().isCommandDown()) {
         if (!keyHeldPads_[static_cast<size_t>(pad)]) {
             keyHeldPads_[static_cast<size_t>(pad)] = true;
             os.onPadPressed(pad, 112);
@@ -273,6 +283,12 @@ bool GS2XLLAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress::spaceKey) {
         if (processor_.getSequencer().isPlaying()) os.onButtonPressed(HardwareButton::Stop);
         else os.onButtonPressed(HardwareButton::PlayStart);
+        return true;
+    }
+    if (key == juce::KeyPress::returnKey) { os.triggerDoIt();   return true; }
+    if (key == juce::KeyPress::escapeKey) { os.triggerCancel(); return true; }
+    if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey) {
+        os.onButtonPressed(HardwareButton::EraseUndo);
         return true;
     }
     if (key == juce::KeyPress::leftKey)  { os.onButtonPressed(HardwareButton::CursorLeft);  return true; }

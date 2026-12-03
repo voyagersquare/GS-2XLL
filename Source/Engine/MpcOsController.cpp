@@ -171,7 +171,14 @@ void MpcOsController::onPadPressed(int physicalPad0to11, int velocity) {
         if (physicalPad0to11 == 11) { voiceEng_.auditionSample(selectedSampleIdx_, AuditionMode::PlayFrom); return; }
     }
 
-    // 5. Real-time ERASE while playing (hold ERASE/UNDO + hold pad!)
+    // 5. ERASE screen pad selection (when stopped: hit any pad to erase ONLY that pad!)
+    if (mode_ == OperatingMode::EraseScreen && !seqEng_.isPlaying()) {
+        selectedPadGlobal_ = globalPad;
+        eraseScope_ = 1; // Switch directly to SINGLE PAD erase
+        return;
+    }
+
+    // 6. Real-time ERASE while playing (click ERASE to latch ON, then hold pad!)
     if (eraseHeld_ && seqEng_.isPlaying()) {
         seqEng_.erasePadInRealTime(globalPad, true);
         return;
@@ -271,7 +278,7 @@ void MpcOsController::handleModePadShortcut(int physicalPad0to11) {
 void MpcOsController::onButtonPressed(HardwareButton btn) {
     switch (btn) {
         case HardwareButton::Shift:
-            shiftHeld_ = true;
+            shiftHeld_ = !shiftHeld_;
             break;
 
         case HardwareButton::Mode:
@@ -291,11 +298,15 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
         }
 
         case HardwareButton::FullLevel:
-            // Also acts as [CANCEL] inside dialog/action modes!
-            if (mode_ == OperatingMode::Record || mode_ == OperatingMode::Trim ||
-                mode_ == OperatingMode::Load || mode_ == OperatingMode::Save ||
-                mode_ == OperatingMode::SeqEdit || mode_ == OperatingMode::EraseScreen ||
-                mode_ == OperatingMode::TwelveLevelsSetup) {
+            // Also acts as [CANCEL] inside dialog/action modes or exits live ERASE!
+            if (eraseHeld_ && seqEng_.isPlaying()) {
+                eraseHeld_ = false;
+                seqEng_.clearAllRealTimeErasePads();
+                setStatusFlash("REAL-TIME ERASE", "OFF", 20);
+            } else if (mode_ == OperatingMode::Record || mode_ == OperatingMode::Trim ||
+                       mode_ == OperatingMode::Load || mode_ == OperatingMode::Save ||
+                       mode_ == OperatingMode::SeqEdit || mode_ == OperatingMode::EraseScreen ||
+                       mode_ == OperatingMode::TwelveLevelsSetup) {
                 handleCancel();
             } else {
                 fullLevel_ = !fullLevel_;
@@ -331,8 +342,9 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
         }
 
         case HardwareButton::NoteRepeat:
-            noteRepeatHeld_ = true;
-            seqEng_.setNoteRepeatHeld(true);
+            noteRepeatHeld_ = !noteRepeatHeld_;
+            seqEng_.setNoteRepeatHeld(noteRepeatHeld_);
+            setStatusFlash("NOTE REPEAT", noteRepeatHeld_ ? "ON (HOLD PAD)" : "OFF", 22);
             break;
 
         case HardwareButton::TrackMute:
@@ -369,26 +381,38 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
             break;
 
         case HardwareButton::EraseUndo:
-            eraseHeld_ = true;
             if (shiftHeld_) {
-                if (seqEng_.undoOrRedo()) setStatusFlash("UNDO / REDO", "SEQUENCE RESTORD", 35);
-                else setStatusFlash("UNDO / REDO", "NOTHING TO UNDO", 30);
-            } else if (!seqEng_.isPlaying()) {
+                shiftHeld_ = false;
+                triggerUndoRedo();
+            } else if (seqEng_.isPlaying()) {
+                // Toggle real-time ERASE latch (works with single mouse cursor + pads!)
+                eraseHeld_ = !eraseHeld_;
+                if (!eraseHeld_) {
+                    seqEng_.clearAllRealTimeErasePads();
+                    setStatusFlash("REAL-TIME ERASE", "OFF", 20);
+                } else {
+                    setStatusFlash("REAL-TIME ERASE", "HOLD PAD TO DEL", 30);
+                }
+            } else {
                 if (mode_ == OperatingMode::StepEdit) {
                     if (seqEng_.stepDeleteEventAtCursor()) setStatusFlash("STEP EDIT", "EVENT DELETED", 25);
+                    else setStatusFlash("STEP EDIT", "NO EVENT HERE", 25);
+                } else if (mode_ == OperatingMode::EraseScreen) {
+                    enterMode(OperatingMode::MainSequence);
                 } else {
+                    eraseScope_ = 0;
                     enterMode(OperatingMode::EraseScreen);
                 }
             }
             break;
 
         case HardwareButton::LocateLeft:
-            if (shiftHeld_) seqEng_.eventLocate(-1);
+            if (shiftHeld_) { shiftHeld_ = false; seqEng_.eventLocate(-1); }
             else seqEng_.stepLocate(-1);
             break;
 
         case HardwareButton::LocateRight:
-            if (shiftHeld_) seqEng_.eventLocate(+1);
+            if (shiftHeld_) { shiftHeld_ = false; seqEng_.eventLocate(+1); }
             else seqEng_.stepLocate(+1);
             break;
 
@@ -401,6 +425,8 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
             break;
 
         case HardwareButton::Stop:
+            eraseHeld_ = false;
+            seqEng_.clearAllRealTimeErasePads();
             if (sampleMem_.isRecording() || sampleMem_.isArmed()) {
                 handleDoIt(); // Stop & commit audio recording!
             } else {
@@ -440,13 +466,38 @@ void MpcOsController::onButtonPressed(HardwareButton btn) {
     }
 }
 
-void MpcOsController::onButtonReleased(HardwareButton btn) {
-    if (btn == HardwareButton::Shift) shiftHeld_ = false;
-    else if (btn == HardwareButton::EraseUndo) eraseHeld_ = false;
-    else if (btn == HardwareButton::NoteRepeat) {
-        noteRepeatHeld_ = false;
-        seqEng_.setNoteRepeatHeld(false);
+void MpcOsController::onButtonReleased(HardwareButton /*btn*/) {
+    // Shift, Erase (while playing), and Note Repeat latch cleanly on click so
+    // desktop single-mouse users can trigger SHIFT+UNDO, ERASE+PAD, and NOTE REPEAT+PAD.
+}
+
+void MpcOsController::triggerDoIt() {
+    if (mode_ == OperatingMode::Record || mode_ == OperatingMode::Trim ||
+        mode_ == OperatingMode::Load || mode_ == OperatingMode::Save ||
+        mode_ == OperatingMode::SeqEdit || mode_ == OperatingMode::EraseScreen ||
+        mode_ == OperatingMode::Other || mode_ == OperatingMode::Song) {
+        handleDoIt();
+    } else if (mode_ == OperatingMode::TwelveLevelsSetup) {
+        twelveLevelActive_ = true;
+        enterMode(prevMode_);
     }
+}
+
+void MpcOsController::triggerCancel() {
+    if (eraseHeld_) {
+        eraseHeld_ = false;
+        seqEng_.clearAllRealTimeErasePads();
+        setStatusFlash("REAL-TIME ERASE", "OFF", 20);
+        return;
+    }
+    if (mode_ != OperatingMode::MainSequence) {
+        handleCancel();
+    }
+}
+
+void MpcOsController::triggerUndoRedo() {
+    if (seqEng_.undoOrRedo()) setStatusFlash("UNDO / REDO", "SEQUENCE RESTORD", 35);
+    else setStatusFlash("UNDO / REDO", "NOTHING TO UNDO", 30);
 }
 
 void MpcOsController::onDataWheelTurned(int deltaSteps) {
@@ -572,8 +623,19 @@ void MpcOsController::handleDoIt() {
         }
 
         case OperatingMode::EraseScreen: {
-            seqEng_.seqEditClearTrack(seqEng_.getCurrentTrackIndex());
-            setStatusFlash("ERASE COMPLETE", "TRACK CLEARED", 35);
+            int erased = 0;
+            std::string desc;
+            if (eraseScope_ == 0) {
+                erased = seqEng_.seqEditEraseTrack(seqEng_.getCurrentTrackIndex());
+                desc = "TRK " + std::to_string(seqEng_.getCurrentTrackIndex() + 1) + ": -" + std::to_string(erased);
+            } else if (eraseScope_ == 1) {
+                erased = seqEng_.seqEditErasePadOnTrack(seqEng_.getCurrentTrackIndex(), selectedPadGlobal_);
+                desc = padName(selectedPadGlobal_) + ": -" + std::to_string(erased) + " HITS";
+            } else {
+                erased = seqEng_.seqEditEraseAllTracks();
+                desc = "ALL SEQ: -" + std::to_string(erased);
+            }
+            setStatusFlash(erased > 0 ? "ERASE COMPLETE" : "ERASE: 0 HITS", desc, 40);
             enterMode(OperatingMode::MainSequence);
             break;
         }
@@ -847,6 +909,10 @@ void MpcOsController::adjustField(int delta) {
         case OperatingMode::TwelveLevelsSetup:
             if (fieldIdx_ == 0) twelveSourcePad_ = std::clamp(twelveSourcePad_ + (delta > 0 ? 1 : -1), 0, kPadsPerProgram - 1);
             else if (fieldIdx_ == 1) twelveParam_ = (twelveParam_ == TwelveLevelParam::Tune) ? TwelveLevelParam::Level : TwelveLevelParam::Tune;
+            break;
+
+        case OperatingMode::EraseScreen:
+            eraseScope_ = (eraseScope_ + (delta > 0 ? 1 : 2)) % 3;
             break;
 
         default:
@@ -1263,13 +1329,21 @@ LcdState MpcOsController::buildLcdState() const {
             break;
 
         case OperatingMode::EraseScreen:
-            std::snprintf(l1, sizeof(l1), "ERASE Tr:%02d?    ", seqEng_.getCurrentTrackIndex() + 1);
+            if (eraseScope_ == 0) {
+                std::snprintf(l1, sizeof(l1), "ERASE:Tr%02d ALL  ", seqEng_.getCurrentTrackIndex() + 1);
+            } else if (eraseScope_ == 1) {
+                std::snprintf(l1, sizeof(l1), "ERASE:Pad %s   ", padName(selectedPadGlobal_).c_str());
+            } else {
+                std::snprintf(l1, sizeof(l1), "ERASE:ALL TRACKS");
+            }
             std::snprintf(l2, sizeof(l2), "[DO IT] / CANCEL");
-            st.cursorRow = -1;
+            st.cursorRow = 0; st.cursorColStart = 6; st.cursorColEnd = 16;
             break;
     }
 
-    if (numericMode_) {
+    if (eraseHeld_ && seqEng_.isPlaying()) {
+        std::snprintf(l2, sizeof(l2), "ERASE: HOLD PAD!");
+    } else if (numericMode_) {
         std::snprintf(l2, sizeof(l2), "NUM>%-12.12s", numericBuf_.c_str());
     }
 
@@ -1291,6 +1365,8 @@ HardwareLedState MpcOsController::buildLedState() const {
     led.modePending = modePending_;
     led.shiftHeld   = shiftHeld_;
     led.numericMode = numericMode_;
+    led.eraseActive = eraseHeld_ || (mode_ == OperatingMode::EraseScreen);
+    led.noteRepeat  = noteRepeatHeld_;
     for (int i = 0; i < kNumPhysicalPads; ++i) {
         if (padFlashTicks_[static_cast<size_t>(i)] > 0) {
             const_cast<MpcOsController*>(this)->padFlashTicks_[static_cast<size_t>(i)]--;

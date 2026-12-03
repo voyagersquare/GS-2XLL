@@ -46,6 +46,11 @@ public:
     void onRecGainChanged(float norm0to1);
     void onIncomingMidiNote(int channel, int note, int velocity, bool isNoteOn);
 
+    // Direct Keyboard/Shortcut Helpers (Enter=DO IT, Esc=CANCEL, Ctrl+Z=UNDO)
+    void triggerDoIt();
+    void triggerCancel();
+    void triggerUndoRedo();
+
     // Drag & Drop / External File Loading & Saving (WAV, Bounce WAV, Akai .PGM, .SEQ/.MID, Project)
     bool loadWavToPad(const juce::File& file, int globalPadIndex);
     bool saveCurrentSampleWav(const juce::File& destFile);
@@ -145,7 +150,8 @@ private:
 
     // SEQ EDIT mode action selection
     int seqEditAction_            = 0; // 0=QUANTIZE, 1=TRANS+, 2=TRANS-, 3=SHIFT+, 4=SHIFT-, 5=VEL+10, 6=INS BAR, 7=DEL BAR, 8=CLR TRK, 9=CPY SEQ
-    int loadSaveAction_           = 0; // 0=WAV TO PAD, 1=SAVE WAV, 2=SAVE PROJ, 3=LOAD PROJ
+    int loadSaveAction_           = 0; // 0=WAV, 1=PGM, 2=SEQ/MID, 3=PROJ, 4=BOUNCE WAV
+    int eraseScope_               = 0; // 0=TRK ALL, 1=SINGLE PAD, 2=ALL TRACKS (SEQ)
 
     // Numeric entry buffer
     std::string numericBuf_;

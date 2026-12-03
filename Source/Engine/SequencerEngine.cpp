@@ -360,6 +360,7 @@ void SequencerEngine::stop() {
     overdubArmed_ = false;
     countInRemainingTicks_ = 0;
     lastRepeatGridTick_ = -1;
+    realTimeErasePads_.fill(false);
 
     // Flush any pending note-offs
     if (onRelease_) {
@@ -459,8 +460,30 @@ void SequencerEngine::recordPadHit(int padIndex, int midiNote, int velocity) {
 void SequencerEngine::erasePadInRealTime(int padIndex, bool held) {
     std::lock_guard<std::recursive_mutex> lock(seqMutex_);
     if (padIndex >= 0 && padIndex < kPadsPerProgram) {
+        if (held && !realTimeErasePads_[static_cast<size_t>(padIndex)]) {
+            pushUndoSnapshot();
+            // Immediately erase any hit right under the current playhead (handles quick pad taps!)
+            auto& seq = sequences_[static_cast<size_t>(currentSeq_)];
+            const int totalTicks = std::max(1, seq.totalTicks());
+            const int curTick = static_cast<int>(std::floor(playheadTick_)) % totalTicks;
+            auto& activeTr = seq.tracks[static_cast<size_t>(currentTrack_)];
+            activeTr.events.erase(
+                std::remove_if(activeTr.events.begin(), activeTr.events.end(),
+                               [&](const NoteEvent& ev) {
+                                   if (ev.padIndex != padIndex) return false;
+                                   int diff = std::abs(ev.tick - curTick);
+                                   int dist = std::min(diff, totalTicks - diff);
+                                   return dist <= 12;
+                               }),
+                activeTr.events.end());
+        }
         realTimeErasePads_[static_cast<size_t>(padIndex)] = held;
     }
+}
+
+void SequencerEngine::clearAllRealTimeErasePads() {
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
+    realTimeErasePads_.fill(false);
 }
 
 void SequencerEngine::setNoteRepeatHeld(bool held) {
@@ -599,6 +622,48 @@ void SequencerEngine::seqEditClearTrack(int trackIdx) {
     if (trackIdx < 0 || trackIdx >= kTracksPerSequence) return;
     pushUndoSnapshot();
     currentSequence().tracks[static_cast<size_t>(trackIdx)].events.clear();
+}
+
+int SequencerEngine::seqEditEraseTrack(int trackIdx) {
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
+    if (trackIdx < 0 || trackIdx >= kTracksPerSequence) return 0;
+    auto& evs = currentSequence().tracks[static_cast<size_t>(trackIdx)].events;
+    int removed = static_cast<int>(evs.size());
+    if (removed > 0) {
+        pushUndoSnapshot();
+        evs.clear();
+    }
+    return removed;
+}
+
+int SequencerEngine::seqEditErasePadOnTrack(int trackIdx, int padIndex) {
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
+    if (trackIdx < 0 || trackIdx >= kTracksPerSequence) return 0;
+    if (padIndex < 0 || padIndex >= kPadsPerProgram) return 0;
+    auto& evs = currentSequence().tracks[static_cast<size_t>(trackIdx)].events;
+    size_t before = evs.size();
+    bool any = false;
+    for (const auto& ev : evs) {
+        if (ev.padIndex == padIndex) { any = true; break; }
+    }
+    if (!any) return 0;
+    pushUndoSnapshot();
+    evs.erase(std::remove_if(evs.begin(), evs.end(),
+                             [padIndex](const NoteEvent& ev) { return ev.padIndex == padIndex; }),
+              evs.end());
+    return static_cast<int>(before - evs.size());
+}
+
+int SequencerEngine::seqEditEraseAllTracks() {
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
+    auto& seq = currentSequence();
+    int total = 0;
+    for (const auto& tr : seq.tracks) total += static_cast<int>(tr.events.size());
+    if (total > 0) {
+        pushUndoSnapshot();
+        for (auto& tr : seq.tracks) tr.events.clear();
+    }
+    return total;
 }
 
 void SequencerEngine::seqEditCopyBars(int srcSeqIdx, int firstBar, int countBars, int dstSeqIdx, int afterBar) {
@@ -827,7 +892,10 @@ void SequencerEngine::processBlock(float* clickOutL, float* clickOutR, int numSa
                                 activeTr.events.erase(
                                     std::remove_if(activeTr.events.begin(), activeTr.events.end(),
                                                    [&](const NoteEvent& ev) {
-                                                       return ev.padIndex == p && std::abs(ev.tick - curTick) <= 3;
+                                                       if (ev.padIndex != p) return false;
+                                                       int diff = std::abs(ev.tick - curTick);
+                                                       int dist = std::min(diff, totalTicks - diff);
+                                                       return dist <= 6;
                                                    }),
                                     activeTr.events.end());
                             }

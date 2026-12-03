@@ -244,6 +244,8 @@ struct HardwareLedState {
     bool modePending = false;
     bool shiftHeld   = false;
     bool numericMode = false;
+    bool eraseActive = false;
+    bool noteRepeat  = false;
     std::array<bool, kNumPhysicalPads> padIndicators{};
 };
 

@@ -112,6 +112,7 @@ public:
     // Real-time pad recording, real-time erase, note repeat, tap tempo
     void recordPadHit(int padIndex, int midiNote, int velocity);
     void erasePadInRealTime(int padIndex, bool held);
+    void clearAllRealTimeErasePads();
     void setNoteRepeatHeld(bool held);
     void setPadHeldForRepeat(int padIndex, int midiNote, int velocity, bool held);
     double tapTempo(double nowSeconds);
@@ -133,6 +134,9 @@ public:
     void seqEditApplyTimingCorrect();
     void seqEditCopyTrack(int srcTrack, int dstTrack);
     void seqEditClearTrack(int trackIdx);
+    int  seqEditEraseTrack(int trackIdx);
+    int  seqEditErasePadOnTrack(int trackIdx, int padIndex);
+    int  seqEditEraseAllTracks();
     void seqEditCopyBars(int srcSeqIdx, int firstBar, int countBars, int dstSeqIdx, int afterBar);
     void seqEditInsertBars(int beforeBar, int countBars);
     void seqEditDeleteBars(int firstBar, int countBars);

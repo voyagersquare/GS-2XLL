@@ -84,6 +84,10 @@ Build output:
 | `Space` | Play Start / Stop |
 | `Arrow Keys` | Cursor Navigation (`< ^ v >`) |
 | `+` / `-` or Mouse Scroll on DATA Wheel | Increment / Decrement Selected LCD Field |
+| `Enter` / `12 LEVELS` | Confirm Action (`DO IT`) |
+| `Esc` / `FULL LEVEL` | Cancel Action (`CANCEL`) / Exit Live `ERASE` |
+| `Delete` / `Backspace` / `ERASE` | Real-Time `ERASE` Latch (while playing) or `ERASE` Screen (when stopped) |
+| `Ctrl+Z` / `SHIFT` → `ERASE/UNDO` | Undo / Redo Last Sequence Edit |
 | `F12` | Open Audio / ASIO / WASAPI / MIDI Settings Dialog |
 | Drag & Drop `.wav`/`.aif`/`.flac` onto Pad | Load Sample Directly to Pad |
 | Right-Click any Pad | Open Native Sample File Browser |

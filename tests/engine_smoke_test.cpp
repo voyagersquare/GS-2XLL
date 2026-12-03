@@ -7,6 +7,7 @@
 #include "Engine/MpcOsController.h"
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <vector>
 
@@ -188,28 +189,34 @@ int main() {
     }
 
     // 10. Verify 4 Factory Programs, 3 Factory Sequences, Offline BOUNCE WAV, and AUDIO/ASIO trigger
+    auto check = [](bool cond, const char* msg) {
+        if (!cond) {
+            std::cerr << "[GS-2XLL] TEST FAILED: " << msg << "\n";
+            std::exit(1);
+        }
+    };
     {
-        assert(os.getProgram(0).name == "Kit01_BoomBap");
-        assert(os.getProgram(1).name == "Kit02_808Trap");
-        assert(os.getProgram(2).name == "Kit03_House909");
-        assert(os.getProgram(3).name == "Kit04_LoFiMPC");
+        check(os.getProgram(0).name == "Kit01_BoomBap", "Kit01_BoomBap name");
+        check(os.getProgram(1).name == "Kit02_808Trap", "Kit02_808Trap name");
+        check(os.getProgram(2).name == "Kit03_House909", "Kit03_House909 name");
+        check(os.getProgram(3).name == "Kit04_LoFiMPC", "Kit04_LoFiMPC name");
 
         seq.setCurrentSequenceIndex(0);
-        assert(!seq.currentSequence().tracks[0].events.empty());
+        check(!seq.currentSequence().tracks[0].events.empty(), "Seq 0 events");
         seq.setCurrentSequenceIndex(1);
-        assert(!seq.currentSequence().tracks[0].events.empty());
+        check(!seq.currentSequence().tracks[0].events.empty(), "Seq 1 events");
         seq.setCurrentSequenceIndex(2);
-        assert(!seq.currentSequence().tracks[0].events.empty());
+        check(!seq.currentSequence().tracks[0].events.empty(), "Seq 2 events");
         seq.setCurrentSequenceIndex(0);
 
         juce::File bounceWav = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("gs2xll_bounce_test.wav");
-        assert(os.bounceCurrentSequenceToWav(bounceWav));
-        assert(bounceWav.existsAsFile() && bounceWav.getSize() > 100000);
+        check(os.bounceCurrentSequenceToWav(bounceWav), "bounceCurrentSequenceToWav");
+        check(bounceWav.existsAsFile() && bounceWav.getSize() > 100000, "bounce WAV exists & size");
         int bouncedIdx = mem.loadAudioFile(bounceWav);
-        assert(bouncedIdx >= 0);
+        check(bouncedIdx >= 0, "reload bounce WAV");
         auto bouncedSample = mem.getSample(bouncedIdx);
-        assert(bouncedSample != nullptr && bouncedSample->numFrames() > 44100);
-        assert(peakAbs(bouncedSample->left) > 0.05f);
+        check(bouncedSample != nullptr && bouncedSample->left.size() > 44100, "bounce WAV frames");
+        check(peakAbs(bouncedSample->left) > 0.05f, "bounce WAV non-silent");
         bounceWav.deleteFile();
 
         bool audioDialogOpened = false;
@@ -218,10 +225,68 @@ int main() {
         os.onPadPressed(7, 100); // PAD 8 = OTHER
         os.onPadReleased(7);
         for (int i = 0; i < 4; ++i) os.onButtonPressed(HardwareButton::CursorRight); // Field 4 = AUDIO/ASIO
-        os.onButtonPressed(HardwareButton::Params); // PARAMS / DO IT button
-        assert(audioDialogOpened);
+        os.onButtonPressed(HardwareButton::TwelveLevels); // 12 LEVELS / DO IT button!
+        check(audioDialogOpened, "AUDIO/ASIO dialog triggered by 12 LEVELS / DO IT");
         os.setAudioSettingsCallback(nullptr);
+        os.onButtonPressed(HardwareButton::Sequence);
         std::cout << "  4 Factory Kits, 3 Demo Seqs, Offline BOUNCE WAV & AUDIO/ASIO passed.\n";
+    }
+
+    // 11. Verify ERASE (Stopped Pad-Only, SHIFT+UNDO, Real-Time Mouse-Latched ERASE, Track Clear)
+    {
+        auto countPadEvents = [&](int padIdx) {
+            int c = 0;
+            for (const auto& ev : seq.currentSequence().tracks[0].events) {
+                if (ev.padIndex == padIdx) ++c;
+            }
+            return c;
+        };
+
+        seq.setCurrentSequenceIndex(0);
+        seq.setCurrentTrackIndex(0);
+        int kicksBefore = countPadEvents(0);
+        int snaresBefore = countPadEvents(1);
+        check(kicksBefore > 0 && snaresBefore > 0, "Initial BoomBap kicks & snares exist");
+
+        // 11a. Stopped ERASE -> Hit Pad 0 (Kick) -> Confirm with 12 LEVELS (DO IT)
+        os.onButtonPressed(HardwareButton::EraseUndo);
+        os.onButtonReleased(HardwareButton::EraseUndo);
+        check(os.getMode() == OperatingMode::EraseScreen, "Entered EraseScreen when stopped");
+        os.onPadPressed(0, 100);
+        os.onPadReleased(0);
+        os.onButtonPressed(HardwareButton::TwelveLevels); // DO IT
+        check(countPadEvents(0) == 0, "Pad 0 (Kick) hits erased");
+        check(countPadEvents(1) == snaresBefore, "Pad 1 (Snare) hits preserved");
+
+        // 11b. Single-mouse SHIFT latch + ERASE/UNDO restores Kicks!
+        os.onButtonPressed(HardwareButton::Shift);
+        os.onButtonReleased(HardwareButton::Shift);
+        os.onButtonPressed(HardwareButton::EraseUndo);
+        os.onButtonReleased(HardwareButton::EraseUndo);
+        check(countPadEvents(0) == kicksBefore, "SHIFT+UNDO restored Kick hits");
+
+        // 11c. Real-time ERASE while playing (single-mouse latch!)
+        os.onButtonPressed(HardwareButton::PlayStart);
+        os.onButtonPressed(HardwareButton::EraseUndo);
+        os.onButtonReleased(HardwareButton::EraseUndo); // Mouse released before moving to pad!
+        check(os.buildLedState().eraseActive, "ERASE LED latched active while playing");
+        os.onPadPressed(0, 100); // Hold Kick pad while sequencer sweeps 2 full bars
+        std::vector<float> tmpL(1024, 0.0f), tmpR(1024, 0.0f);
+        for (int blk = 0; blk < 260; ++blk) {
+            seq.processBlock(tmpL.data(), tmpR.data(), 1024, 92.0, true, false);
+        }
+        os.onPadReleased(0);
+        os.onButtonPressed(HardwareButton::Stop);
+        check(!os.buildLedState().eraseActive, "ERASE LED cleared on STOP");
+        check(countPadEvents(0) == 0, "Real-time ERASE wiped all Pad 0 hits");
+        check(countPadEvents(1) == snaresBefore, "Real-time ERASE preserved Pad 1 hits");
+
+        // 11d. Stopped ERASE -> Track All (confirmed with Enter / triggerDoIt)
+        os.onButtonPressed(HardwareButton::EraseUndo);
+        os.onButtonReleased(HardwareButton::EraseUndo);
+        os.triggerDoIt();
+        check(seq.currentSequence().tracks[0].events.empty(), "Track 0 cleared via ERASE -> DO IT");
+        std::cout << "  ERASE (Pad-Only, SHIFT+UNDO, Live Real-Time Latch, Track Clear) passed.\n";
     }
 
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";
