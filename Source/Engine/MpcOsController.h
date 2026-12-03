@@ -65,6 +65,13 @@ public:
     bool saveProjectJson(const juce::File& destFile) const;
     bool loadProjectJson(const juce::File& srcFile);
 
+    // Pad Clearing & Permanent RAM Sample Deletion / Purge (remaps all 24 programs safely)
+    void clearPadSamples(int globalPadIndex);
+    void clearBankSamples(int bankIndex0to3);
+    bool deleteSampleFromMemory(int sampleIndex);
+    bool deletePadSampleFromMemory(int globalPadIndex);
+    int  purgeUnusedSamplesFromMemory();
+
     // Program Management (24 Programs)
     DrumProgram& currentProgram();
     const DrumProgram& currentProgram() const;

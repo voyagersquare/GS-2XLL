@@ -63,17 +63,17 @@ GS2XLLAudioProcessorEditor::GS2XLLAudioProcessorEditor(GS2XLLAudioProcessor& p)
     };
     addAndMakeVisible(*cursorCluster_);
 
-    // 6. 12 Velocity-Sensitive MPC Rubber Pads (with Drag-and-Drop WAV & Right-Click Load!)
+    // 6. 12 Velocity-Sensitive MPC Rubber Pads (with Drag-and-Drop WAV & Right-Click Menu!)
     for (int i = 0; i < kNumPhysicalPads; ++i) {
         auto pad = std::make_unique<MpcPadComponent>(i, imgPadIdle_, imgPadPressed_);
-        pad->setTooltip("PAD " + juce::String(i + 1) + " (Click to play, Drop WAV or Right-Click to load sample)");
+        pad->setTooltip("PAD " + juce::String(i + 1) + " (Click to play, Drop WAV, or Right-Click for Load / Clear / Delete RAM)");
         pad->onPress = [this](int idx, int vel) { processor_.getOsController().onPadPressed(idx, vel); };
         pad->onRelease = [this](int idx) { processor_.getOsController().onPadReleased(idx); };
         pad->onFileDropped = [this](int idx, const juce::File& f) {
             int gPad = processor_.getOsController().getActivePadBank() * 12 + idx;
             processor_.getOsController().loadWavToPad(f, gPad);
         };
-        pad->onRightClickLoad = [this](int idx) { openPadWavChooser(idx); };
+        pad->onRightClickLoad = [this](int idx) { openPadContextMenu(idx); };
         addAndMakeVisible(*pad);
         pads_[static_cast<size_t>(i)] = std::move(pad);
     }
@@ -333,6 +333,46 @@ void GS2XLLAudioProcessorEditor::openPadWavChooser(int physicalPadIdx) {
         auto f = fc.getResult();
         if (f.existsAsFile()) {
             processor_.getOsController().loadWavToPad(f, gPad);
+        }
+    });
+}
+
+void GS2XLLAudioProcessorEditor::openPadContextMenu(int physicalPadIdx) {
+    auto& os = processor_.getOsController();
+    const int bank = os.getActivePadBank();
+    const int gPad = bank * 12 + physicalPadIdx;
+    const auto& padCfg = os.currentProgram().pads[static_cast<size_t>(gPad)];
+
+    int firstSmpIdx = -1;
+    for (const auto& lay : padCfg.layers) {
+        if (lay.sampleIndex >= 0) { firstSmpIdx = lay.sampleIndex; break; }
+    }
+    auto smp = (firstSmpIdx >= 0) ? processor_.getSampleMemory().getSample(firstSmpIdx) : nullptr;
+    const char bankChar = static_cast<char>('A' + bank);
+    juce::String padLabel = juce::String::charToString(bankChar) + juce::String(physicalPadIdx + 1).paddedLeft('0', 2);
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("PAD " + padLabel + (smp ? ("  —  " + juce::String(smp->name)) : "  —  (Empty)"));
+    menu.addItem(1, "Load Audio Sample (WAV / AIFF / FLAC)...");
+    menu.addSeparator();
+    menu.addItem(2, "Clear Pad (Remove Sample from Pad)", smp != nullptr);
+    menu.addItem(3, smp ? ("Delete \"" + juce::String(smp->name) + "\" from RAM (Permanent)") : "Delete Sample from RAM (Permanent)",
+                 smp != nullptr);
+    menu.addSeparator();
+    menu.addItem(4, "Clear All 12 Pads in Bank " + juce::String::charToString(bankChar));
+    menu.addItem(5, "Purge Unused Samples from RAM");
+
+    juce::Component::SafePointer<GS2XLLAudioProcessorEditor> safeThis(this);
+    menu.showMenuAsync(juce::PopupMenu::Options(), [safeThis, physicalPadIdx, gPad, bank](int result) {
+        if (safeThis == nullptr || result == 0) return;
+        auto& ctrl = safeThis->processor_.getOsController();
+        switch (result) {
+            case 1: safeThis->openPadWavChooser(physicalPadIdx); break;
+            case 2: ctrl.clearPadSamples(gPad); break;
+            case 3: ctrl.deletePadSampleFromMemory(gPad); break;
+            case 4: ctrl.clearBankSamples(bank); break;
+            case 5: ctrl.purgeUnusedSamplesFromMemory(); break;
+            default: break;
         }
     });
 }

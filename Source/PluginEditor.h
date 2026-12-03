@@ -30,6 +30,7 @@ private:
     void loadAssets();
     void openFileDialog(bool isSave, int subtype);
     void openPadWavChooser(int physicalPadIdx);
+    void openPadContextMenu(int physicalPadIdx);
     void openAudioSettingsDialog();
     void drawHardwareLed(juce::Graphics& g, float nx, float ny, float rNorm, bool on, juce::Colour col);
 

@@ -325,6 +325,48 @@ int main() {
         std::cout << "  PC AUDIO (WASAPI Loopback 48kHz -> 44.1kHz Stereo) recording passed.\n";
     }
 
+    // 13. Verify Permanent RAM Delete, Index Remapping Across Programs, Clear Pad & Purge Unused RAM
+    {
+        const int countBefore = mem.getNumSamples();
+        const size_t ramBefore = mem.usedRamBytes();
+        // Record name of sample currently on Pad A02 (index 1) so we verify remapping keeps it identical!
+        const int pad1IdxBefore = os.currentProgram().pads[1].layers[0].sampleIndex;
+        auto pad1SmpBefore = mem.getSample(pad1IdxBefore);
+        check(pad1SmpBefore != nullptr, "Pad A02 has sample before delete");
+        const std::string pad1NameBefore = pad1SmpBefore->name;
+
+        // Permanently delete sample on Pad A01 (index 0) from RAM!
+        check(os.deletePadSampleFromMemory(0), "deletePadSampleFromMemory(Pad A01)");
+        check(mem.getNumSamples() == countBefore - 1, "RAM sample count decremented by 1");
+        check(mem.usedRamBytes() < ramBefore, "RAM bytes freed after delete");
+        check(os.currentProgram().pads[0].layers[0].sampleIndex == -1, "Deleted pad cleared to -1");
+
+        // Verify Pad A02 still resolves to the EXACT same sample name after index remapping!
+        const int pad1IdxAfter = os.currentProgram().pads[1].layers[0].sampleIndex;
+        auto pad1SmpAfter = mem.getSample(pad1IdxAfter);
+        check(pad1SmpAfter != nullptr && pad1SmpAfter->name == pad1NameBefore,
+              "Other pads remapped cleanly to exact same sample after RAM delete");
+
+        // Clear Pad A12 (removes the newly recorded sample from its only pad), then Purge Unused RAM!
+        os.clearPadSamples(11);
+        check(os.currentProgram().pads[11].layers[0].sampleIndex == -1, "clearPadSamples cleared Pad A12");
+        const int countPrePurge = mem.getNumSamples();
+        int purged = os.purgeUnusedSamplesFromMemory();
+        check(purged >= 1 && mem.getNumSamples() == countPrePurge - purged, "Purge removed unused RAM samples");
+
+        // Verify TRIM -> DEL via DO IT (12 LEVELS) permanently removes selected sample
+        const int countPreTrimDel = mem.getNumSamples();
+        os.onButtonPressed(HardwareButton::Mode);
+        os.onPadPressed(4, 100); // PAD 5 = TRIM
+        os.onPadReleased(4);
+        for (int i = 0; i < 5; ++i) os.onButtonPressed(HardwareButton::CursorRight); // Field 5 = EditAction
+        // Cycle to action 6 (DEL)
+        for (int i = 0; i < 6; ++i) os.onDataWheelTurned(+1);
+        os.onButtonPressed(HardwareButton::TwelveLevels); // DO IT -> DEL!
+        check(mem.getNumSamples() == countPreTrimDel - 1, "TRIM -> DEL removed sample from RAM");
+        std::cout << "  Permanent RAM Delete, 24-Program Remap, Clear Pad & Purge Unused passed.\n";
+    }
+
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";
     return 0;
 }

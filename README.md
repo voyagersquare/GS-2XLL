@@ -92,5 +92,5 @@ Build output:
 | `Ctrl+Z` / `SHIFT` → `ERASE/UNDO` | Undo / Redo Last Sequence Edit |
 | `F12` | Open Audio / ASIO / WASAPI / MIDI Settings Dialog |
 | Drag & Drop `.wav`/`.aif`/`.flac` onto Pad | Load Sample Directly to Pad |
-| Right-Click any Pad | Open Native Sample File Browser |
-| `MODE` + `PAD 1..12` | Enter Hardware Modes (`SLIDER`, `LOAD`, `SAVE`, `RECORD`, `TRIM`, `PROGRAM`, `MIDI/SYNC`, `OTHER`, `EFFECT`, `SEQ EDIT`, `STEP EDIT`, `SONG`) |
+| Right-Click any Pad | Pad Menu: Load Sample / Clear Pad / Delete Sample from RAM / Clear Bank / Purge Unused RAM |
+| `MODE` + `PAD 1..12` | Enter Hardware Modes (`SLIDER`, `LOAD`, `SAVE`, `RECORD`, `TRIM` [`NORM`/`REV`/`DISC`/`EXTR`/`STR`/`DEL`/`PURG`], `PROGRAM`, `MIDI/SYNC`, `OTHER`, `EFFECT`, `SEQ EDIT`, `STEP EDIT`, `SONG`) |

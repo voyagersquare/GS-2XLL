@@ -625,6 +625,8 @@ void MpcOsController::handleDoIt() {
             }
             else if (trimActionIdx_ == 4) { ok = sampleMem_.trimTimeStretch(selectedSampleIdx_, 0.90); msg = "STRETCH 90%!"; }
             else if (trimActionIdx_ == 5) { ok = sampleMem_.trimTimeStretch(selectedSampleIdx_, 1.12); msg = "STRETCH 112%!"; }
+            else if (trimActionIdx_ == 6) { deleteSampleFromMemory(selectedSampleIdx_); break; }
+            else if (trimActionIdx_ == 7) { purgeUnusedSamplesFromMemory(); break; }
             setStatusFlash("TRIM EDIT", ok ? msg : "FAILED", 35);
             break;
         }
@@ -813,7 +815,7 @@ void MpcOsController::adjustField(int delta) {
             else if (fieldIdx_ == 2) sampleMem_.setTrimPoints(selectedSampleIdx_, smp->startSample, smp->endSample + delta * step, smp->loopStart, smp->loopEnabled);
             else if (fieldIdx_ == 3) sampleMem_.setTrimPoints(selectedSampleIdx_, smp->startSample, smp->endSample, smp->loopStart + delta * step, smp->loopEnabled);
             else if (fieldIdx_ == 4) sampleMem_.setTrimPoints(selectedSampleIdx_, smp->startSample, smp->endSample, smp->loopStart, !smp->loopEnabled);
-            else if (fieldIdx_ == 5) trimActionIdx_ = (trimActionIdx_ + (delta > 0 ? 1 : 5)) % 6;
+            else if (fieldIdx_ == 5) trimActionIdx_ = (trimActionIdx_ + (delta > 0 ? 1 : 7)) % 8;
             break;
         }
 
@@ -953,6 +955,139 @@ void MpcOsController::adjustField(int delta) {
         default:
             break;
     }
+}
+
+// ============================================================================
+// Pad Clearing & Permanent RAM Sample Deletion / Purge (Remaps All 24 Programs!)
+// ============================================================================
+void MpcOsController::clearPadSamples(int globalPadIndex) {
+    globalPadIndex = std::clamp(globalPadIndex, 0, kPadsPerProgram - 1);
+    auto& pad = currentProgram().pads[static_cast<size_t>(globalPadIndex)];
+    for (auto& lay : pad.layers) {
+        lay.sampleIndex = -1;
+    }
+    voiceEng_.releasePad(getCurrentProgramIndex(), globalPadIndex);
+    setStatusFlash("PAD CLEARED", padName(globalPadIndex) + " -> (OFF)", 35);
+}
+
+void MpcOsController::clearBankSamples(int bankIndex0to3) {
+    bankIndex0to3 = std::clamp(bankIndex0to3, 0, kNumPadBanks - 1);
+    voiceEng_.resetAllVoices();
+    auto& prog = currentProgram();
+    const int base = bankIndex0to3 * kNumPhysicalPads;
+    for (int i = 0; i < kNumPhysicalPads; ++i) {
+        for (auto& lay : prog.pads[static_cast<size_t>(base + i)].layers) {
+            lay.sampleIndex = -1;
+        }
+    }
+    char bankChar = static_cast<char>('A' + bankIndex0to3);
+    setStatusFlash("BANK CLEARED", std::string("BANK ") + bankChar + " -> (OFF)", 40);
+}
+
+bool MpcOsController::deleteSampleFromMemory(int sampleIndex) {
+    const int count = sampleMem_.getNumSamples();
+    if (sampleIndex < 0 || sampleIndex >= count) {
+        setStatusFlash("DELETE FAILED", "NO SAMPLE", 30);
+        return false;
+    }
+    auto smp = sampleMem_.getSample(sampleIndex);
+    std::string nm = smp ? smp->name : "SAMPLE";
+
+    voiceEng_.resetAllVoices();
+    if (!sampleMem_.deleteSample(sampleIndex)) {
+        setStatusFlash("DELETE FAILED", nm, 30);
+        return false;
+    }
+
+    // Safely remap every layer across all 24 programs so no pad shifts to the wrong sample
+    for (auto& prog : programs_) {
+        for (auto& pad : prog.pads) {
+            for (auto& lay : pad.layers) {
+                if (lay.sampleIndex == sampleIndex) {
+                    lay.sampleIndex = -1;
+                } else if (lay.sampleIndex > sampleIndex) {
+                    --lay.sampleIndex;
+                }
+            }
+        }
+    }
+
+    const int remaining = sampleMem_.getNumSamples();
+    selectedSampleIdx_ = (remaining > 0) ? std::clamp(selectedSampleIdx_, 0, remaining - 1) : 0;
+    setStatusFlash("DELETED FROM RAM", nm, 45);
+    return true;
+}
+
+bool MpcOsController::deletePadSampleFromMemory(int globalPadIndex) {
+    globalPadIndex = std::clamp(globalPadIndex, 0, kPadsPerProgram - 1);
+    const auto& pad = currentProgram().pads[static_cast<size_t>(globalPadIndex)];
+    int targetIdx = -1;
+    for (const auto& lay : pad.layers) {
+        if (lay.sampleIndex >= 0) {
+            targetIdx = lay.sampleIndex;
+            break;
+        }
+    }
+    if (targetIdx < 0) {
+        setStatusFlash("PAD EMPTY", padName(globalPadIndex), 28);
+        return false;
+    }
+    return deleteSampleFromMemory(targetIdx);
+}
+
+int MpcOsController::purgeUnusedSamplesFromMemory() {
+    const int n = sampleMem_.getNumSamples();
+    if (n <= 0) {
+        setStatusFlash("PURGE RAM", "RAM IS EMPTY", 30);
+        return 0;
+    }
+
+    std::vector<bool> used(static_cast<size_t>(n), false);
+    for (const auto& prog : programs_) {
+        for (const auto& pad : prog.pads) {
+            for (const auto& lay : pad.layers) {
+                if (lay.sampleIndex >= 0 && lay.sampleIndex < n) {
+                    used[static_cast<size_t>(lay.sampleIndex)] = true;
+                }
+            }
+        }
+    }
+
+    std::vector<int> oldToNew(static_cast<size_t>(n), -1);
+    int nextIdx = 0;
+    for (int i = 0; i < n; ++i) {
+        if (used[static_cast<size_t>(i)]) {
+            oldToNew[static_cast<size_t>(i)] = nextIdx++;
+        }
+    }
+
+    const int removed = n - nextIdx;
+    if (removed <= 0) {
+        setStatusFlash("PURGE RAM", "0 UNUSED SAMPLES", 35);
+        return 0;
+    }
+
+    voiceEng_.resetAllVoices();
+    sampleMem_.purgeUnusedSamples(used);
+
+    for (auto& prog : programs_) {
+        for (auto& pad : prog.pads) {
+            for (auto& lay : pad.layers) {
+                if (lay.sampleIndex >= 0 && lay.sampleIndex < n) {
+                    lay.sampleIndex = oldToNew[static_cast<size_t>(lay.sampleIndex)];
+                }
+            }
+        }
+    }
+
+    if (selectedSampleIdx_ >= 0 && selectedSampleIdx_ < n && oldToNew[static_cast<size_t>(selectedSampleIdx_)] >= 0) {
+        selectedSampleIdx_ = oldToNew[static_cast<size_t>(selectedSampleIdx_)];
+    } else {
+        selectedSampleIdx_ = (nextIdx > 0) ? std::clamp(selectedSampleIdx_, 0, nextIdx - 1) : 0;
+    }
+
+    setStatusFlash("PURGED RAM!", "-" + std::to_string(removed) + " UNUSED SMPS", 45);
+    return removed;
 }
 
 // ============================================================================
@@ -1186,9 +1321,9 @@ LcdState MpcOsController::buildLcdState() const {
 
         case OperatingMode::Trim: {
             auto smp = sampleMem_.getSample(selectedSampleIdx_);
-            static const char* kTrimActs[6] = { "NORM", "REV ", "DISC", "EXTR", "STR-", "STR+" };
+            static const char* kTrimActs[8] = { "NORM", "REV ", "DISC", "EXTR", "STR-", "STR+", "DEL ", "PURG" };
             if (smp) {
-                std::snprintf(l1, sizeof(l1), "TRM:%-8.8s %s", smp->name.c_str(), kTrimActs[trimActionIdx_]);
+                std::snprintf(l1, sizeof(l1), "TRM:%-8.8s %s", smp->name.c_str(), kTrimActs[trimActionIdx_ % 8]);
                 std::snprintf(l2, sizeof(l2), "S:%5d E:%5d", smp->startSample / 10, smp->endSample / 10);
             } else {
                 std::snprintf(l1, sizeof(l1), "TRIM: NO SAMPLE ");
