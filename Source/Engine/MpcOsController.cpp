@@ -48,6 +48,9 @@ void MpcOsController::initializeFactoryDefaults() {
     }
     sampleMem_.buildFactoryFlashBank();
     programs_[0].setupFactoryDefaultMapping();
+    programs_[1].setupFactoryTrapKit();
+    programs_[2].setupFactoryHouseKit();
+    programs_[3].setupFactoryLoFiKit();
     seqEng_.buildFactoryDemoSequence();
     activeBank_ = 0;
     selectedPadGlobal_ = 0;
@@ -600,6 +603,13 @@ void MpcOsController::handleDoIt() {
 
         case OperatingMode::Other:
             if (fieldIdx_ == 4) {
+                if (onAudioSettings_) {
+                    onAudioSettings_();
+                    setStatusFlash("AUDIO / ASIO", "SETTINGS OPENED", 35);
+                } else {
+                    setStatusFlash("AUDIO / ASIO", "HOST CONTROLLED", 35);
+                }
+            } else if (fieldIdx_ == 6) {
                 initializeFactoryDefaults();
                 setStatusFlash("FACTORY INIT", "GS-2XLL RESET!", 45);
             }
@@ -619,13 +629,13 @@ int MpcOsController::getNumFieldsInCurrentMode() const {
         case OperatingMode::MainTrack:         return 4; // Bar, Tempo, Bank, Track#
         case OperatingMode::Params:            return 5; // Bars, TS, Loop, TrkType, Prog/MidiCh
         case OperatingMode::Slider:            return 5; // Pad, Target, Low, High, After
-        case OperatingMode::Load:              return 2; // Type (WAV/PROJ), Target Pad
-        case OperatingMode::Save:              return 2; // Type (WAV/PROJ), Sample#
+        case OperatingMode::Load:              return 2; // Type (WAV/PGM/SEQ/PROJ), Target Pad
+        case OperatingMode::Save:              return 2; // Type (WAV/BOUNCE/PGM/SEQ/PROJ), Item
         case OperatingMode::Record:            return 4; // InputMode, Thresh, MaxSec, RecGain
         case OperatingMode::Trim:              return 6; // Sample, Start, End, Loop, LoopOn, EditAction
-        case OperatingMode::Program:           return 14;// Pad, Layer, Sample, Lvl, Pan, Tune, Cutoff, Reso, Atk, Dec, PlayMode, Overlap, MuteGrp, FxBus/Send
+        case OperatingMode::Program:           return 18;// Pad,Layer,Smp,Lvl,Pan,Tune,Cut,Res,Atk,Dec,DecMode,PlayMode,Overlap,MuteGrp,FxSend,VelLvl,VelFlt,VelLo
         case OperatingMode::MidiSync:          return 4; // SyncMode, MidiInCh, MidiOutCh, LocalCtrl
-        case OperatingMode::Other:             return 5; // RAM(16/128), PadSens, VelCurve, Power(AC/BATT), FactoryInit
+        case OperatingMode::Other:             return 7; // RAM, PadSens, VelCurve, MasterTrim, Audio/ASIO, Power, FactoryInit
         case OperatingMode::Effect:            return 7; // Slot(FX1/FX2/1->2/MEQ/MCMP), Type/On, P1, P2, P3, P4, Mix/Sync
         case OperatingMode::SeqEdit:           return 1; // Action selector
         case OperatingMode::StepEdit:          return 4; // Tick/Step, Note, Vel, Dur
@@ -683,7 +693,7 @@ void MpcOsController::adjustField(int delta) {
             break;
 
         case OperatingMode::Save:
-            if (fieldIdx_ == 0) loadSaveAction_ = (loadSaveAction_ + (delta > 0 ? 1 : 3)) % 4;
+            if (fieldIdx_ == 0) loadSaveAction_ = (loadSaveAction_ + (delta > 0 ? 1 : 4)) % 5;
             else if (fieldIdx_ == 1) selectedSampleIdx_ = std::clamp(selectedSampleIdx_ + (delta > 0 ? 1 : -1), 0, std::max(0, sampleMem_.getNumSamples() - 1));
             break;
 
@@ -724,16 +734,20 @@ void MpcOsController::adjustField(int delta) {
                 case 7:  pad.filterReso     = std::clamp(pad.filterReso + delta * 2, 0, 100); break;
                 case 8:  pad.attack         = std::clamp(pad.attack + delta * 2, 0, 100); break;
                 case 9:  pad.decay          = std::clamp(pad.decay + delta * 2, 0, 100); break;
-                case 10: pad.playMode       = (pad.playMode == PlayMode::OneShot) ? PlayMode::NoteOn : PlayMode::OneShot; break;
-                case 11: pad.voiceOverlap   = (pad.voiceOverlap == VoiceOverlap::Poly) ? VoiceOverlap::Mono : VoiceOverlap::Poly; break;
-                case 12: pad.muteGroup      = std::clamp(pad.muteGroup + (delta > 0 ? 1 : -1), 0, 32); break;
-                case 13:
+                case 10: pad.decayMode      = (pad.decayMode == DecayMode::End) ? DecayMode::Start : DecayMode::End; break;
+                case 11: pad.playMode       = (pad.playMode == PlayMode::OneShot) ? PlayMode::NoteOn : PlayMode::OneShot; break;
+                case 12: pad.voiceOverlap   = (pad.voiceOverlap == VoiceOverlap::Poly) ? VoiceOverlap::Mono : VoiceOverlap::Poly; break;
+                case 13: pad.muteGroup      = std::clamp(pad.muteGroup + (delta > 0 ? 1 : -1), 0, 32); break;
+                case 14:
                     if (shiftHeld_) pad.fxBus = static_cast<FxBusSend>((static_cast<int>(pad.fxBus) + 1) % 3);
                     else {
                         if (pad.fxBus == FxBusSend::Off && delta > 0) pad.fxBus = FxBusSend::Fx1;
                         pad.fxSendLevel = std::clamp(pad.fxSendLevel + delta * 2, 0, 100);
                     }
                     break;
+                case 15: pad.velToLevel     = std::clamp(pad.velToLevel + delta * 2, 0, 100); break;
+                case 16: pad.velToFilter    = std::clamp(pad.velToFilter + delta * 2, 0, 100); break;
+                case 17: layer.velLow       = std::clamp(layer.velLow + delta * 2, 0, layer.velHigh); break;
                 default: break;
             }
             break;
@@ -750,7 +764,8 @@ void MpcOsController::adjustField(int delta) {
             if (fieldIdx_ == 0) sampleMem_.setExpandedRam128MB(!sampleMem_.isExpandedRam128MB());
             else if (fieldIdx_ == 1) padSensitivity_ = std::clamp(padSensitivity_ + (delta > 0 ? 1 : -1), 1, 16);
             else if (fieldIdx_ == 2) padVelCurve_ = (padVelCurve_ + (delta > 0 ? 1 : 3)) % 4;
-            else if (fieldIdx_ == 3) powerMode_ = (powerMode_ == PowerSourceMode::AcAdapter) ? PowerSourceMode::Battery6AA : PowerSourceMode::AcAdapter;
+            else if (fieldIdx_ == 3) masterLevelDb_ = std::clamp(masterLevelDb_ + static_cast<float>(delta), -12.0f, 6.0f);
+            else if (fieldIdx_ == 5) powerMode_ = (powerMode_ == PowerSourceMode::AcAdapter) ? PowerSourceMode::Battery6AA : PowerSourceMode::AcAdapter;
             break;
 
         case OperatingMode::Effect: {
@@ -859,6 +874,15 @@ bool MpcOsController::loadWavToPad(const juce::File& file, int globalPadIndex) {
 bool MpcOsController::saveCurrentSampleWav(const juce::File& destFile) {
     bool ok = sampleMem_.saveSampleToWav(selectedSampleIdx_, destFile);
     setStatusFlash(ok ? "SAVED 16B WAV" : "SAVE FAILED!", destFile.getFileName().toUpperCase().toStdString(), 45);
+    return ok;
+}
+
+bool MpcOsController::bounceCurrentSequenceToWav(const juce::File& destFile) {
+    std::string msg;
+    bool ok = MpcFileFormat::bounceSequenceToWav(destFile, seqEng_.currentSequence(),
+                                                 programs_, sampleMem_, fxEng_,
+                                                 getMainVolumeLinear(), msg);
+    setStatusFlash(ok ? "BOUNCE WAV OK!" : "BOUNCE FAILED!", msg, 55);
     return ok;
 }
 
@@ -1014,14 +1038,15 @@ LcdState MpcOsController::buildLcdState() const {
         }
 
         case OperatingMode::Save: {
-            static const char* kSaveTypes[4] = { "16-BIT WAV", "MPC .PGM  ", "SEQ .MID  ", "PROJECT   " };
+            static const char* kSaveTypes[5] = { "16-BIT WAV", "MPC .PGM  ", "SEQ .MID  ", "PROJECT   ", "BOUNCE WAV" };
             auto smp = sampleMem_.getSample(selectedSampleIdx_);
-            std::snprintf(l1, sizeof(l1), "SAVE:%-11s", kSaveTypes[loadSaveAction_ % 4]);
-            if (loadSaveAction_ == 0)
+            int act = loadSaveAction_ % 5;
+            std::snprintf(l1, sizeof(l1), "SAVE:%-11s", kSaveTypes[act]);
+            if (act == 0)
                 std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", smp ? smp->name.c_str() : "EMPTY");
-            else if (loadSaveAction_ == 1)
+            else if (act == 1)
                 std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", prog.name.c_str());
-            else if (loadSaveAction_ == 2)
+            else if (act == 2 || act == 4)
                 std::snprintf(l2, sizeof(l2), "%-9.9s[DO IT]", seq.name.c_str());
             else
                 std::snprintf(l2, sizeof(l2), "GS-2XLL  [DO IT]");
@@ -1078,14 +1103,17 @@ LcdState MpcOsController::buildLcdState() const {
             } else if (fieldIdx_ <= 7) {
                 std::snprintf(l1, sizeof(l1), "PRG:%s 2P-LPF   ", padName(selectedPadGlobal_).c_str());
                 std::snprintf(l2, sizeof(l2), "Cut:%03d Res:%03d ", pad.filterCutoff, pad.filterReso);
-            } else if (fieldIdx_ <= 10) {
-                std::snprintf(l1, sizeof(l1), "PRG:%s AMP ENV  ", padName(selectedPadGlobal_).c_str());
+            } else if (fieldIdx_ <= 11) {
+                std::snprintf(l1, sizeof(l1), "PRG:%s ENV %s", padName(selectedPadGlobal_).c_str(), pad.decayMode == DecayMode::Start ? "STRT" : "END ");
                 std::snprintf(l2, sizeof(l2), "A:%02d D:%03d %s", pad.attack, pad.decay, pad.playMode == PlayMode::OneShot ? "1SHT" : "NOTE");
-            } else {
+            } else if (fieldIdx_ <= 14) {
                 const char* fxN = (pad.fxBus == FxBusSend::Off) ? "OFF" : (pad.fxBus == FxBusSend::Fx1 ? "FX1" : "FX2");
                 std::snprintf(l1, sizeof(l1), "%s %s MG:%02d  ", padName(selectedPadGlobal_).c_str(),
                               pad.voiceOverlap == VoiceOverlap::Poly ? "POLY" : "MONO", pad.muteGroup);
                 std::snprintf(l2, sizeof(l2), "Send:%s Lvl:%03d", fxN, pad.fxSendLevel);
+            } else {
+                std::snprintf(l1, sizeof(l1), "PRG:%s VEL MOD  ", padName(selectedPadGlobal_).c_str());
+                std::snprintf(l2, sizeof(l2), "VL:%2d VF:%2d Lo%3d", pad.velToLevel, pad.velToFilter, lay.velLow);
             }
             st.cursorRow = 1; st.cursorColStart = 0; st.cursorColEnd = 16;
             break;
@@ -1106,12 +1134,20 @@ LcdState MpcOsController::buildLcdState() const {
             if (fieldIdx_ < 3) {
                 std::snprintf(l1, sizeof(l1), "RAM:%3dMB GS2XLL", sampleMem_.isExpandedRam128MB() ? 128 : 16);
                 std::snprintf(l2, sizeof(l2), "Sens:%02d Crv:%s ", padSensitivity_, kCurves[padVelCurve_]);
+                st.cursorRow = (fieldIdx_ == 0) ? 0 : 1;
+                st.cursorColStart = (fieldIdx_ == 2) ? 12 : 4;
+                st.cursorColEnd   = st.cursorColStart + 5;
+            } else if (fieldIdx_ < 5) {
+                std::snprintf(l1, sizeof(l1), "MSTR TRIM:%+3.0fdB ", masterLevelDb_);
+                std::snprintf(l2, sizeof(l2), "AUDIO/ASIO[DOIT]");
+                st.cursorRow = (fieldIdx_ == 3) ? 0 : 1;
+                st.cursorColStart = 0; st.cursorColEnd = 16;
             } else {
-                std::snprintf(l1, sizeof(l1), "PWR:%-6s v1.0 ", powerMode_ == PowerSourceMode::AcAdapter ? "AC 12V" : "6xAA  ");
+                std::snprintf(l1, sizeof(l1), "PWR:%-6s v1.1 ", powerMode_ == PowerSourceMode::AcAdapter ? "AC 12V" : "6xAA  ");
                 std::snprintf(l2, sizeof(l2), "INIT:[DO IT]    ");
+                st.cursorRow = (fieldIdx_ == 5) ? 0 : 1;
+                st.cursorColStart = 4; st.cursorColEnd = 12;
             }
-            st.cursorRow = (fieldIdx_ == 0 || fieldIdx_ == 3) ? 0 : 1;
-            st.cursorColStart = 4; st.cursorColEnd = 11;
             break;
         }
 

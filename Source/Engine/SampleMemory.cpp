@@ -386,10 +386,255 @@ void SampleMemory::buildFactoryFlashBank() {
             float n = noise(rng) * 0.10f;
             lp += 0.12f * (n - lp);
             float pop = (std::abs(noise(rng)) > 0.9965f) ? noise(rng) * 0.9f : 0.0f;
-            s->left[i]  = lp + pop;
-            s->right[i] = lp * 0.95f + pop * 0.7f;
+            s->left[static_cast<size_t>(i)]  = lp + pop;
+            s->right[static_cast<size_t>(i)] = lp * 0.95f + pop * 0.7f;
         }
         finalize(s, 0.45f);
+    }
+
+    // ---- BANK C (24..35): 909 House & Electronic Kit ----
+    // 24: KICK_909 (Punchy house 909 kick)
+    {
+        auto s = makeItem("KICK_909", int(sr * 0.34));
+        double phase = 0.0;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double f = 52.0 + 230.0 * std::exp(-t * 48.0);
+            phase += 2.0 * kPi * f / sr;
+            double v = std::sin(phase) * std::exp(-t * 9.5) +
+                       ((t < 0.004) ? (noise(rng) * 0.55 * (1.0 - t / 0.004)) : 0.0);
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = float(v);
+        }
+        finalize(s, 0.96f);
+    }
+    // 25: SNARE_909
+    {
+        auto s = makeItem("SNARE_909", int(sr * 0.24));
+        float prev = 0.0f, hp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double body = (std::sin(2.0 * kPi * 185.0 * t) + 0.6 * std::sin(2.0 * kPi * 320.0 * t)) * std::exp(-t * 25.0);
+            float n = noise(rng);
+            hp = 0.78f * (hp + n - prev); prev = n;
+            float v = float(body * 0.65 + hp * std::exp(-t * 16.0));
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = v;
+        }
+        finalize(s, 0.93f);
+    }
+    // 26: CLAP_909
+    {
+        auto s = makeItem("CLAP_909", int(sr * 0.29));
+        float lp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double env = 0.0;
+            for (double b : { 0.0, 0.009, 0.019, 0.028 })
+                if (t >= b) env += std::exp(-(t - b) * (b < 0.025 ? 160.0 : 14.0));
+            float n = noise(rng);
+            lp += 0.30f * (n - lp);
+            float v = float((n - lp * 0.7f) * env);
+            s->left[static_cast<size_t>(i)] = v;
+            s->right[static_cast<size_t>(i)] = v * 0.96f;
+        }
+        finalize(s, 0.90f);
+    }
+    // 27: HAT_909_CL & 28: HAT_909_OP
+    for (int open = 0; open < 2; ++open) {
+        auto s = makeItem(open ? "HAT_909_OP" : "HAT_909_CL", int(sr * (open ? 0.42 : 0.075)));
+        float prev = 0.0f, hp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            float raw = float(noise(rng) * 0.7 + 0.2 * std::sin(2.0 * kPi * 6120.0 * t) * std::sin(2.0 * kPi * 417.0 * t));
+            hp = 0.93f * (hp + raw - prev); prev = raw;
+            float env = float(std::exp(-t * (open ? 7.5 : 68.0)));
+            s->left[static_cast<size_t>(i)] = hp * env;
+            s->right[static_cast<size_t>(i)] = hp * env * (open ? 0.95f : 1.0f);
+        }
+        finalize(s, 0.84f);
+    }
+    // 29: TOM_909_LO & 30: TOM_909_HI
+    for (int hi = 0; hi < 2; ++hi) {
+        auto s = makeItem(hi ? "TOM_909_HI" : "TOM_909_LO", int(sr * 0.30));
+        double phase = 0.0, f0 = hi ? 165.0 : 96.0;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            phase += 2.0 * kPi * (f0 * (1.0 + 0.8 * std::exp(-t * 28.0))) / sr;
+            float v = float(std::sin(phase) * std::exp(-t * 10.0));
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = v;
+        }
+        finalize(s, 0.90f);
+    }
+    // 31: STAB_HOUSE & 32: STAB_MINOR (Classic 90s House organ/synth chord stabs)
+    auto addSynthStab = [&](const char* nm, const std::vector<double>& freqs) {
+        auto s = makeItem(nm, int(sr * 0.38));
+        float lpL = 0.0f, lpR = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double vL = 0.0, vR = 0.0;
+            for (double f : freqs) {
+                vL += (2.0 * std::fmod(t * f * 1.004, 1.0) - 1.0) + 0.5 * std::sin(2.0 * kPi * f * 2.0 * t);
+                vR += (2.0 * std::fmod(t * f * 0.996, 1.0) - 1.0) + 0.5 * std::sin(2.0 * kPi * f * 2.0 * t);
+            }
+            float cut = float(0.08 + 0.42 * std::exp(-t * 12.0));
+            lpL += cut * (float(vL) - lpL);
+            lpR += cut * (float(vR) - lpR);
+            float env = float(std::min(1.0, t / 0.005) * std::exp(-t * 6.5));
+            s->left[static_cast<size_t>(i)]  = lpL * env;
+            s->right[static_cast<size_t>(i)] = lpR * env;
+        }
+        finalize(s, 0.86f);
+    };
+    addSynthStab("STAB_HOUSE", { 220.0, 261.63, 329.63, 392.00 });
+    addSynthStab("STAB_MINOR", { 196.0, 233.08, 293.66, 349.23 });
+    // 33: ACID_BASS1 & 34: ACID_BASS2 (Resonant 303-style acid bass notes)
+    for (int idx = 0; idx < 2; ++idx) {
+        auto s = makeItem(idx == 0 ? "ACID_BASS1" : "ACID_BASS2", int(sr * 0.32));
+        double bf = (idx == 0) ? 55.0 : 73.42;
+        float ic1 = 0.0f, ic2 = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            float saw = float(2.0 * std::fmod(t * bf, 1.0) - 1.0);
+            float fc = float(180.0 + 2800.0 * std::exp(-t * 14.0));
+            float g = std::tan(float(kPi) * fc / float(sr));
+            float k = 0.35f;
+            float a1 = 1.0f / (1.0f + g * (g + k));
+            float a2 = g * a1, a3 = g * a2;
+            float v3 = saw - ic2;
+            float v1 = a1 * ic1 + a2 * v3;
+            float v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2.0f * v1 - ic1; ic2 = 2.0f * v2 - ic2;
+            float env = float(std::min(1.0, t / 0.004) * std::exp(-t * 6.0));
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = v2 * env;
+        }
+        finalize(s, 0.90f);
+    }
+    // 35: RIDE_909
+    {
+        auto s = makeItem("RIDE_909", int(sr * 0.65));
+        float prev = 0.0f, hp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            float n = noise(rng);
+            hp = 0.92f * (hp + n - prev); prev = n;
+            double bell = std::sin(2.0 * kPi * 1940.0 * t) * 0.35 + std::sin(2.0 * kPi * 3620.0 * t) * 0.25;
+            float v = float((hp * 0.45 + bell) * std::exp(-t * 4.8));
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = v;
+        }
+        finalize(s, 0.80f);
+    }
+
+    // ---- BANK D (36..47): Trap / 808 & Lo-Fi Cinematic Kit ----
+    // 36..38: Long tuned 808 Subs (C1, F1, G1)
+    const std::pair<const char*, double> subs[3] = {
+        {"SUB_808_C", 43.65}, {"SUB_808_F", 58.27}, {"SUB_808_G", 65.41}
+    };
+    for (auto [sname, sf] : subs) {
+        auto s = makeItem(sname, int(sr * 1.10));
+        double phase = 0.0;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double f = sf + 95.0 * std::exp(-t * 50.0);
+            phase += 2.0 * kPi * f / sr;
+            double v = std::tanh(std::sin(phase) * 1.65) * std::min(1.0, t / 0.003) * std::exp(-t * 2.1);
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = float(v);
+        }
+        finalize(s, 0.96f);
+    }
+    // 39: SNARE_TRAP
+    {
+        auto s = makeItem("SNARE_TRAP", int(sr * 0.19));
+        float prev = 0.0f, hp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double tone = std::sin(2.0 * kPi * (235.0 + 130.0 * std::exp(-t * 80.0)) * t) * std::exp(-t * 32.0);
+            float n = noise(rng);
+            hp = 0.85f * (hp + n - prev); prev = n;
+            float v = float(tone * 0.8 + hp * 0.9 * std::exp(-t * 22.0));
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = v;
+        }
+        finalize(s, 0.94f);
+    }
+    // 40: CLAP_TRAP
+    {
+        auto s = makeItem("CLAP_TRAP", int(sr * 0.22));
+        float prev = 0.0f, hp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double env = 0.0;
+            for (double b : { 0.0, 0.008, 0.016 }) if (t >= b) env += std::exp(-(t - b) * (b < 0.015 ? 180.0 : 18.0));
+            float n = noise(rng);
+            hp = 0.84f * (hp + n - prev); prev = n;
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = float(hp * env);
+        }
+        finalize(s, 0.92f);
+    }
+    // 41: HAT_TRAP (Razor tight trap hi-hat for Note Repeat rolls!)
+    {
+        auto s = makeItem("HAT_TRAP", int(sr * 0.055));
+        float prev = 0.0f, hp = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            float n = noise(rng);
+            hp = 0.95f * (hp + n - prev); prev = n;
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = float(hp * std::exp(-t * 95.0));
+        }
+        finalize(s, 0.86f);
+    }
+    // 42: PERC_ZAP
+    {
+        auto s = makeItem("PERC_ZAP", int(sr * 0.14));
+        double phase = 0.0;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            phase += 2.0 * kPi * (140.0 + 1850.0 * std::exp(-t * 36.0)) / sr;
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = float(std::sin(phase) * std::exp(-t * 22.0));
+        }
+        finalize(s, 0.88f);
+    }
+    // 43: BELL_DARK (FM minor bell)
+    {
+        auto s = makeItem("BELL_DARK", int(sr * 0.90));
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double mod = 2.8 * std::exp(-t * 5.0) * std::sin(2.0 * kPi * 523.25 * 2.756 * t);
+            double v = std::sin(2.0 * kPi * 523.25 * t + mod) * std::exp(-t * 3.2);
+            s->left[static_cast<size_t>(i)]  = float(v * (0.95 + 0.05 * std::sin(2.0 * kPi * 3.0 * t)));
+            s->right[static_cast<size_t>(i)] = float(v * (0.95 - 0.05 * std::sin(2.0 * kPi * 3.0 * t)));
+        }
+        finalize(s, 0.84f);
+    }
+    // 44: PAD_LOFI_C & 45: PAD_LOFI_G (Lush warm tape pad chords)
+    addRhodesChord("PAD_LOFI_C", { 130.81, 196.00, 246.94, 311.13 });
+    addRhodesChord("PAD_LOFI_G", { 146.83, 196.00, 233.08, 293.66 });
+    // 46: VOX_CHOP1 (Formant-filtered vocal chop synth)
+    {
+        auto s = makeItem("VOX_CHOP1", int(sr * 0.36));
+        double phase = 0.0;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double f0 = 261.63 * (1.0 + 0.03 * std::sin(2.0 * kPi * 5.5 * t));
+            phase += 2.0 * kPi * f0 / sr;
+            double v = (std::sin(phase) * 0.5 + std::sin(phase * 3.0) * 0.45 + std::sin(phase * 5.0) * 0.25) *
+                       std::min(1.0, t / 0.025) * std::exp(-t * 5.5);
+            s->left[static_cast<size_t>(i)] = s->right[static_cast<size_t>(i)] = float(v);
+        }
+        finalize(s, 0.85f);
+    }
+    // 47: RISER_FX (Filtered stereo noise sweep)
+    {
+        auto s = makeItem("RISER_FX", int(sr * 1.20));
+        float lpL = 0.0f, lpR = 0.0f;
+        for (int i = 0; i < s->lengthSamples(); ++i) {
+            double t = double(i) / sr;
+            double prog = t / 1.20;
+            float cut = float(0.02 + 0.55 * prog * prog);
+            lpL += cut * (noise(rng) - lpL);
+            lpR += cut * (noise(rng) - lpR);
+            float env = float(prog * prog * (1.0 - std::max(0.0, (prog - 0.92) / 0.08)));
+            s->left[static_cast<size_t>(i)]  = lpL * env;
+            s->right[static_cast<size_t>(i)] = lpR * env;
+        }
+        finalize(s, 0.80f);
     }
 }
 

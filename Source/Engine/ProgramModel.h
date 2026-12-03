@@ -90,34 +90,25 @@ struct DrumProgram {
 
     void setupFactoryDefaultMapping() {
         name = "Kit01_BoomBap";
-        // Bank A (0..11): Core Drums (Pads 1..12)
-        // Map Factory Samples 0..11 directly to Bank A Pads 1..12!
-        for (int i = 0; i < 12; ++i) {
+        // Map all 48 Factory Samples directly across Banks A, B, C, D!
+        for (int i = 0; i < kPadsPerProgram; ++i) {
             auto& p = pads[static_cast<size_t>(i)];
             p.layers[0].sampleIndex = i;
             p.layers[0].level = 100;
             p.layers[0].velLow = 0;
             p.layers[0].velHigh = 127;
         }
-        // Authentic hi-hat choke group: Closed Hat (Pad 4 -> idx 3) & Open Hat (Pad 5 -> idx 4) in Mute Group 1!
-        pads[3].muteGroup = 1;
-        pads[4].muteGroup = 1;
-        pads[3].voiceOverlap = VoiceOverlap::Mono;
-        pads[4].voiceOverlap = VoiceOverlap::Mono;
+        // Authentic hi-hat choke groups (Bank A + Bank C)
+        pads[3].muteGroup = 1;  pads[4].muteGroup = 1;
+        pads[3].voiceOverlap = VoiceOverlap::Mono; pads[4].voiceOverlap = VoiceOverlap::Mono;
+        pads[27].muteGroup = 4; pads[28].muteGroup = 4;
+        pads[27].voiceOverlap = VoiceOverlap::Mono; pads[28].voiceOverlap = VoiceOverlap::Mono;
 
-        // Subtle Reverb send on Snare & Clap
-        pads[1].fxBus = FxBusSend::Fx2;
-        pads[1].fxSendLevel = 24;
-        pads[2].fxBus = FxBusSend::Fx2;
-        pads[2].fxSendLevel = 32;
+        // Subtle Reverb send on Snares & Claps
+        pads[1].fxBus = FxBusSend::Fx2; pads[1].fxSendLevel = 24;
+        pads[2].fxBus = FxBusSend::Fx2; pads[2].fxSendLevel = 32;
 
-        // Bank B (12..23): Chords, Basses, Brass, Percussion, FX
-        for (int i = 0; i < 12; ++i) {
-            auto& p = pads[static_cast<size_t>(12 + i)];
-            p.layers[0].sampleIndex = 12 + i;
-            p.layers[0].level = 100;
-        }
-        // Chords choke each other in Mute Group 2; Basses choke in Mute Group 3!
+        // Chords choke in Mute Group 2; Basses choke in Mute Group 3; 808 subs in Mute Group 5!
         for (int i = 12; i <= 14; ++i) {
             pads[static_cast<size_t>(i)].muteGroup = 2;
             pads[static_cast<size_t>(i)].fxBus = FxBusSend::Fx1;
@@ -127,13 +118,56 @@ struct DrumProgram {
             pads[static_cast<size_t>(i)].muteGroup = 3;
             pads[static_cast<size_t>(i)].voiceOverlap = VoiceOverlap::Mono;
         }
+        for (int i = 36; i <= 38; ++i) {
+            pads[static_cast<size_t>(i)].muteGroup = 5;
+            pads[static_cast<size_t>(i)].voiceOverlap = VoiceOverlap::Mono;
+        }
 
-        // Default Q-Link assigned to Pad 13 (CHORD_CM7) Filter Cutoff
         qLink.assignedPadIndex = 12;
         qLink.target = QLinkTarget::Filter;
         qLink.lowValue = 15;
         qLink.highValue = 100;
         qLink.currentSlider = 0.85f;
+    }
+
+    void setupFactoryTrapKit() {
+        setupFactoryDefaultMapping();
+        name = "Kit02_808Trap";
+        const int mapA[12] = { 36, 39, 40, 41, 4, 42, 37, 38, 43, 9, 46, 47 };
+        for (int i = 0; i < 12; ++i) pads[static_cast<size_t>(i)].layers[0].sampleIndex = mapA[i];
+        pads[0].muteGroup = 5; pads[6].muteGroup = 5; pads[7].muteGroup = 5;
+        pads[0].voiceOverlap = VoiceOverlap::Mono;
+        pads[3].muteGroup = 1; pads[4].muteGroup = 1;
+        pads[8].fxBus = FxBusSend::Fx2; pads[8].fxSendLevel = 42;
+        qLink.assignedPadIndex = 8;
+    }
+
+    void setupFactoryHouseKit() {
+        setupFactoryDefaultMapping();
+        name = "Kit03_House909";
+        const int mapA[12] = { 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35 };
+        for (int i = 0; i < 12; ++i) pads[static_cast<size_t>(i)].layers[0].sampleIndex = mapA[i];
+        pads[3].muteGroup = 1; pads[4].muteGroup = 1;
+        pads[7].muteGroup = 2; pads[8].muteGroup = 2;
+        pads[9].muteGroup = 3; pads[10].muteGroup = 3;
+        pads[7].fxBus = FxBusSend::Fx1; pads[7].fxSendLevel = 35;
+        qLink.assignedPadIndex = 9;
+    }
+
+    void setupFactoryLoFiKit() {
+        setupFactoryDefaultMapping();
+        name = "Kit04_LoFiMPC";
+        const int mapA[12] = { 0, 1, 5, 3, 4, 11, 44, 45, 12, 15, 22, 23 };
+        for (int i = 0; i < 12; ++i) {
+            auto& p = pads[static_cast<size_t>(i)];
+            p.layers[0].sampleIndex = mapA[i];
+            p.filterCutoff = 70;
+            p.filterReso = 14;
+            p.tuneTenths = -10;
+        }
+        pads[6].fxBus = FxBusSend::Fx2; pads[6].fxSendLevel = 38;
+        pads[7].fxBus = FxBusSend::Fx2; pads[7].fxSendLevel = 38;
+        qLink.assignedPadIndex = 6;
     }
 };
 

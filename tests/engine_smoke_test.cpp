@@ -27,7 +27,7 @@ int main() {
     std::cout << "[GS-2XLL] Running hardware emulation verification suite...\n";
 
     SampleMemory mem;
-    assert(mem.getNumSamples() == 24);
+    assert(mem.getNumSamples() == 48);
     assert(mem.isExpandedRam128MB());
     mem.setExpandedRam128MB(false);
     assert(mem.totalRamBytes() == kRamStandardBytes);
@@ -185,6 +185,43 @@ int main() {
         os.onButtonPressed(HardwareButton::Stop);
         assert(!seq.isPlaying());
         std::cout << "  Live Recording (PAD -> PLAY -> REC -> PAD & OVERDUB) passed.\n";
+    }
+
+    // 10. Verify 4 Factory Programs, 3 Factory Sequences, Offline BOUNCE WAV, and AUDIO/ASIO trigger
+    {
+        assert(os.getProgram(0).name == "Kit01_BoomBap");
+        assert(os.getProgram(1).name == "Kit02_808Trap");
+        assert(os.getProgram(2).name == "Kit03_House909");
+        assert(os.getProgram(3).name == "Kit04_LoFiMPC");
+
+        seq.setCurrentSequenceIndex(0);
+        assert(!seq.currentSequence().tracks[0].events.empty());
+        seq.setCurrentSequenceIndex(1);
+        assert(!seq.currentSequence().tracks[0].events.empty());
+        seq.setCurrentSequenceIndex(2);
+        assert(!seq.currentSequence().tracks[0].events.empty());
+        seq.setCurrentSequenceIndex(0);
+
+        juce::File bounceWav = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("gs2xll_bounce_test.wav");
+        assert(os.bounceCurrentSequenceToWav(bounceWav));
+        assert(bounceWav.existsAsFile() && bounceWav.getSize() > 100000);
+        int bouncedIdx = mem.loadAudioFile(bounceWav);
+        assert(bouncedIdx >= 0);
+        auto bouncedSample = mem.getSample(bouncedIdx);
+        assert(bouncedSample != nullptr && bouncedSample->numFrames() > 44100);
+        assert(peakAbs(bouncedSample->left) > 0.05f);
+        bounceWav.deleteFile();
+
+        bool audioDialogOpened = false;
+        os.setAudioSettingsCallback([&audioDialogOpened]() { audioDialogOpened = true; });
+        os.onButtonPressed(HardwareButton::Mode);
+        os.onPadPressed(7, 100); // PAD 8 = OTHER
+        os.onPadReleased(7);
+        for (int i = 0; i < 4; ++i) os.onButtonPressed(HardwareButton::CursorRight); // Field 4 = AUDIO/ASIO
+        os.onButtonPressed(HardwareButton::Params); // PARAMS / DO IT button
+        assert(audioDialogOpened);
+        os.setAudioSettingsCallback(nullptr);
+        std::cout << "  4 Factory Kits, 3 Demo Seqs, Offline BOUNCE WAV & AUDIO/ASIO passed.\n";
     }
 
     std::cout << "[GS-2XLL] ALL VERIFICATION TESTS PASSED!\n";

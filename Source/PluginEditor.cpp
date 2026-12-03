@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 #include "GS2XLLAssets.h"
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include <algorithm>
 
 namespace gs2xll {
@@ -15,6 +17,13 @@ GS2XLLAudioProcessorEditor::GS2XLLAudioProcessorEditor(GS2XLLAudioProcessor& p)
     os.setFileDialogCallback([this](bool isSave, int subtype) {
         juce::MessageManager::callAsync([this, isSave, subtype]() {
             openFileDialog(isSave, subtype);
+        });
+    });
+
+    // Wire MODE + PAD 8 [OTHER] -> AUDIO/ASIO [DO IT] to Standalone ASIO/WASAPI/MIDI dialog
+    os.setAudioSettingsCallback([this]() {
+        juce::MessageManager::callAsync([this]() {
+            openAudioSettingsDialog();
         });
     });
 
@@ -102,6 +111,7 @@ GS2XLLAudioProcessorEditor::GS2XLLAudioProcessorEditor(GS2XLLAudioProcessor& p)
 GS2XLLAudioProcessorEditor::~GS2XLLAudioProcessorEditor() {
     stopTimer();
     processor_.getOsController().setFileDialogCallback(nullptr);
+    processor_.getOsController().setAudioSettingsCallback(nullptr);
 }
 
 void GS2XLLAudioProcessorEditor::loadAssets() {
@@ -269,6 +279,7 @@ bool GS2XLLAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
     if (key == juce::KeyPress::rightKey) { os.onButtonPressed(HardwareButton::CursorRight); return true; }
     if (key == juce::KeyPress::upKey)    { os.onButtonPressed(HardwareButton::CursorUp);    return true; }
     if (key == juce::KeyPress::downKey)  { os.onButtonPressed(HardwareButton::CursorDown);  return true; }
+    if (key == juce::KeyPress::F12Key)   { openAudioSettingsDialog();                       return true; }
     if (key.getTextCharacter() == '+' || key.getTextCharacter() == '=') { os.onDataWheelTurned(+1); return true; }
     if (key.getTextCharacter() == '-' || key.getTextCharacter() == '_') { os.onDataWheelTurned(-1); return true; }
     return false;
@@ -286,7 +297,16 @@ bool GS2XLLAudioProcessorEditor::keyStateChanged(bool /*isKeyDown*/) {
 }
 
 // ============================================================================
-// Native WAV & Project File Dialogs (LOAD / SAVE / Right-Click Pad)
+// Standalone Audio / ASIO / WASAPI / DirectSound / MIDI Settings Dialog
+// ============================================================================
+void GS2XLLAudioProcessorEditor::openAudioSettingsDialog() {
+    if (auto* holder = juce::StandalonePluginHolder::getInstance()) {
+        holder->showAudioSettingsDialog();
+    }
+}
+
+// ============================================================================
+// Native WAV & Project File Dialogs (LOAD / SAVE / BOUNCE WAV / Right-Click Pad)
 // ============================================================================
 void GS2XLLAudioProcessorEditor::openPadWavChooser(int physicalPadIdx) {
     int gPad = processor_.getOsController().getActivePadBank() * 12 + physicalPadIdx;
@@ -302,8 +322,8 @@ void GS2XLLAudioProcessorEditor::openPadWavChooser(int physicalPadIdx) {
 }
 
 void GS2XLLAudioProcessorEditor::openFileDialog(bool isSave, int subtype) {
-    const int mode = subtype % 4;
     if (!isSave) {
+        const int mode = subtype % 4;
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
         if (mode == 0) {
             int gPad = processor_.getOsController().getSelectedPadGlobal();
@@ -336,6 +356,7 @@ void GS2XLLAudioProcessorEditor::openFileDialog(bool isSave, int subtype) {
             });
         }
     } else {
+        const int mode = subtype % 5;
         auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting;
         if (mode == 0) {
             activeChooser_ = std::make_unique<juce::FileChooser>(
@@ -358,12 +379,19 @@ void GS2XLLAudioProcessorEditor::openFileDialog(bool isSave, int subtype) {
                 auto f = fc.getResult();
                 if (f != juce::File()) processor_.getOsController().saveSequenceFile(f);
             });
-        } else {
+        } else if (mode == 3) {
             activeChooser_ = std::make_unique<juce::FileChooser>(
                 "GS-2XLL Save Project", juce::File("project.gs2xll"), "*.gs2xll");
             activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
                 if (f != juce::File()) processor_.getOsController().saveProjectJson(f);
+            });
+        } else {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "GS-2XLL Bounce Sequence to Stereo WAV (16-bit 44.1kHz)", juce::File("sequence_bounce.wav"), "*.wav");
+            activeChooser_->launchAsync(flags, [this](const juce::FileChooser& fc) {
+                auto f = fc.getResult();
+                if (f != juce::File()) processor_.getOsController().bounceCurrentSequenceToWav(f);
             });
         }
     }

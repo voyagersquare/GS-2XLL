@@ -459,4 +459,120 @@ bool MpcFileFormat::loadSequenceFile(const juce::File& seqFile,
     return true;
 }
 
+// ============================================================================
+// Offline Full-Sequence Stereo Bounce to 16-Bit / 44.1 kHz WAV
+// ============================================================================
+bool MpcFileFormat::bounceSequenceToWav(const juce::File& destWav,
+                                        const Sequence& seq,
+                                        const std::array<DrumProgram, kMaxPrograms>& programs,
+                                        SampleMemory& sampleMemory,
+                                        const EffectsEngine& fxTemplate,
+                                        float mainVolumeLinear,
+                                        std::string& outStatusMsg) {
+    constexpr double kSr = kNativeSampleRate;
+    const double bpm = std::clamp(seq.tempo, 30.0, 300.0);
+    const int totalTicks = std::max(1, seq.totalTicks());
+    const double ticksPerSec = (bpm / 60.0) * kPpq;
+    const double seqDurationSec = static_cast<double>(totalTicks) / ticksPerSec;
+    const int seqSamples = static_cast<int>(std::llround(seqDurationSec * kSr));
+    const int tailSamples = static_cast<int>(std::llround(1.5 * kSr)); // 1.5s FX tail
+    const int totalSamples = std::min(seqSamples + tailSamples, static_cast<int>(kSr * 300.0)); // Cap 5 min
+
+    juce::WavAudioFormat wavFormat;
+    auto stream = destWav.createOutputStream();
+    if (!stream) {
+        outStatusMsg = "WAV OPEN ERR";
+        return false;
+    }
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wavFormat.createWriterFor(stream.get(), kSr, 2u, 16, {}, 0));
+    if (!writer) {
+        outStatusMsg = "WAV WRITER ERR";
+        return false;
+    }
+    stream.release(); // writer owns stream
+
+    VoiceEngine offlineVoice(sampleMemory);
+    offlineVoice.prepare(kSr);
+
+    EffectsEngine offlineFx;
+    offlineFx.prepare(kSr);
+    offlineFx.fx1 = fxTemplate.fx1;
+    offlineFx.fx2 = fxTemplate.fx2;
+    offlineFx.fx1ToFx2Send = fxTemplate.fx1ToFx2Send;
+    offlineFx.master = fxTemplate.master;
+
+    struct ScheduledOff { int samplePos; int progIdx; int padIdx; };
+    std::vector<ScheduledOff> offs;
+
+    // Pre-flatten all unmuted drum track events into sample-accurate timeline
+    struct FlatEvent { int samplePos; int progIdx; int padIdx; int vel; int durSamples; };
+    std::vector<FlatEvent> timeline;
+    for (int t = 0; t < kTracksPerSequence; ++t) {
+        const auto& tr = seq.tracks[static_cast<size_t>(t)];
+        if (tr.muted || tr.type != TrackType::Drum || tr.events.empty()) continue;
+        int pIdx = std::clamp(tr.programIndex, 0, kMaxPrograms - 1);
+        for (const auto& ev : tr.events) {
+            int sPos = static_cast<int>(std::llround((ev.tick / ticksPerSec) * kSr));
+            int durS = std::max(64, static_cast<int>(std::llround((ev.duration / ticksPerSec) * kSr)));
+            if (sPos >= 0 && sPos < seqSamples) {
+                timeline.push_back({ sPos, pIdx, ev.padIndex, ev.velocity, durS });
+            }
+        }
+    }
+    std::sort(timeline.begin(), timeline.end(), [](const FlatEvent& a, const FlatEvent& b) {
+        return a.samplePos < b.samplePos;
+    });
+
+    constexpr int kChunk = 256;
+    std::vector<float> dryL(kChunk), dryR(kChunk), fx1L(kChunk), fx1R(kChunk), fx2L(kChunk), fx2R(kChunk);
+    juce::AudioBuffer<float> outChunk(2, kChunk);
+
+    size_t evCursor = 0;
+    for (int pos = 0; pos < totalSamples; pos += kChunk) {
+        const int n = std::min(kChunk, totalSamples - pos);
+
+        // Trigger any events falling inside [pos, pos + n)
+        while (evCursor < timeline.size() && timeline[evCursor].samplePos < pos + n) {
+            const auto& e = timeline[evCursor++];
+            offlineVoice.triggerPad(programs[static_cast<size_t>(e.progIdx)], e.progIdx, e.padIdx,
+                                    e.vel, false, false, TwelveLevelParam::Tune, -1);
+            offs.push_back({ e.samplePos + e.durSamples, e.progIdx, e.padIdx });
+        }
+
+        for (auto it = offs.begin(); it != offs.end(); ) {
+            if (it->samplePos < pos + n) {
+                offlineVoice.releasePad(it->progIdx, it->padIdx);
+                it = offs.erase(it);
+            } else {
+                ++it;
+            }
+        }
+
+        std::fill_n(dryL.data(), n, 0.0f);
+        std::fill_n(dryR.data(), n, 0.0f);
+        std::fill_n(fx1L.data(), n, 0.0f);
+        std::fill_n(fx1R.data(), n, 0.0f);
+        std::fill_n(fx2L.data(), n, 0.0f);
+        std::fill_n(fx2R.data(), n, 0.0f);
+
+        offlineVoice.renderBlock(dryL.data(), dryR.data(), fx1L.data(), fx1R.data(), fx2L.data(), fx2R.data(),
+                                 n, programs[0], 0);
+        offlineFx.process(dryL.data(), dryR.data(), fx1L.data(), fx1R.data(), fx2L.data(), fx2R.data(),
+                          n, bpm, mainVolumeLinear);
+
+        std::copy_n(dryL.data(), n, outChunk.getWritePointer(0));
+        std::copy_n(dryR.data(), n, outChunk.getWritePointer(1));
+        if (!writer->writeFromAudioSampleBuffer(outChunk, 0, n)) {
+            outStatusMsg = "WAV WRITE ERR";
+            return false;
+        }
+    }
+
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "BOUNCED %.1fs", totalSamples / kSr);
+    outStatusMsg = buf;
+    return true;
+}
+
 } // namespace gs2xll

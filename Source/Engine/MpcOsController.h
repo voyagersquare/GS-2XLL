@@ -22,8 +22,9 @@ namespace gs2xll {
 // ============================================================================
 class MpcOsController {
 public:
-    using MidiOutCallback  = std::function<void(int channel, int note, int velocity, bool isNoteOn)>;
-    using FileDialogRequest = std::function<void(bool isSave, int modeSubtype)>;
+    using MidiOutCallback      = std::function<void(int channel, int note, int velocity, bool isNoteOn)>;
+    using FileDialogRequest    = std::function<void(bool isSave, int modeSubtype)>;
+    using AudioSettingsRequest = std::function<void()>;
 
     MpcOsController(SampleMemory& sampleMem,
                     VoiceEngine& voiceEng,
@@ -32,6 +33,7 @@ public:
 
     void setMidiOutCallback(MidiOutCallback cb) { onMidiOut_ = std::move(cb); }
     void setFileDialogCallback(FileDialogRequest cb) { onFileDialog_ = std::move(cb); }
+    void setAudioSettingsCallback(AudioSettingsRequest cb) { onAudioSettings_ = std::move(cb); }
 
     // Hardware Input Events
     void onPadPressed(int physicalPad0to11, int velocity);
@@ -44,9 +46,10 @@ public:
     void onRecGainChanged(float norm0to1);
     void onIncomingMidiNote(int channel, int note, int velocity, bool isNoteOn);
 
-    // Drag & Drop / External File Loading & Saving (WAV, Akai .PGM, .SEQ/.MID, Project)
+    // Drag & Drop / External File Loading & Saving (WAV, Bounce WAV, Akai .PGM, .SEQ/.MID, Project)
     bool loadWavToPad(const juce::File& file, int globalPadIndex);
     bool saveCurrentSampleWav(const juce::File& destFile);
+    bool bounceCurrentSequenceToWav(const juce::File& destFile);
     bool loadPgmFile(const juce::File& pgmFile);
     bool savePgmFile(const juce::File& pgmFile);
     bool loadSequenceFile(const juce::File& seqFile);
@@ -157,6 +160,7 @@ private:
 
     MidiOutCallback onMidiOut_;
     FileDialogRequest onFileDialog_;
+    AudioSettingsRequest onAudioSettings_;
 };
 
 } // namespace gs2xll

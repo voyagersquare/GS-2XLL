@@ -109,8 +109,106 @@ void SequencerEngine::buildFactoryDemoSequence() {
     addNote(tr3, 1, 10, 17, 102, 72);
     tr3.sortEvents();
 
-    // Setup Song 01 with 2 steps referencing Seq 01
+    // Setup Song 01 with Sq:01
     songs_[0].steps = { { 0, 4 } };
+
+    // Sq:02 — Trap_140 (140 BPM, Program 02: Kit02_808Trap)
+    {
+        auto& sq2 = sequences_[1];
+        sq2.name = "Trap_140";
+        sq2.numBars = 2;
+        sq2.tsNum = 4;
+        sq2.tsDen = 4;
+        sq2.tempo = 140.0;
+        sq2.loopEnabled = true;
+
+        auto& td = sq2.tracks[0];
+        td.name = "Trap_Drums";
+        td.type = TrackType::Drum;
+        td.programIndex = 1; // Kit02_808Trap
+        td.events.clear();
+
+        auto put = [&](SequencerTrack& tr, int bar, int step16, int padIdx, int vel, int dur = 24) {
+            int tick = bar * sq2.ticksPerBar() + step16 * 24;
+            tr.events.push_back({ tick, kBaseMidiNote + padIdx, vel, dur, padIdx });
+        };
+
+        for (int bar = 0; bar < 2; ++bar) {
+            // 808 Sub (Pad 1=C, Pad 7=F, Pad 8=G)
+            put(td, bar, 0,  bar == 0 ? 0 : 6, 122, 144);
+            put(td, bar, 6,  bar == 0 ? 0 : 7, 114, 96);
+            put(td, bar, 10, 0, 118, 96);
+            // Trap Snare + Clap layered on beat 3 (step 8)
+            put(td, bar, 8,  1, 120);
+            put(td, bar, 8,  2, 108);
+            // Rapid Trap Hi-Hats (Pad 4) + 32nd roll at end of bar 2
+            for (int s = 0; s < 16; s += 2) put(td, bar, s, 3, (s % 4 == 0) ? 98 : 74);
+            if (bar == 1) {
+                for (int r = 0; r < 4; ++r)
+                    td.events.push_back({ bar * sq2.ticksPerBar() + 14 * 24 + r * 12, kBaseMidiNote + 3, 92, 10, 3 });
+            }
+        }
+        td.sortEvents();
+
+        auto& tm = sq2.tracks[1];
+        tm.name = "Dark_Bell";
+        tm.type = TrackType::Drum;
+        tm.programIndex = 1;
+        tm.events.clear();
+        put(tm, 0, 0, 8, 96, 192);
+        put(tm, 1, 0, 8, 88, 192);
+        tm.sortEvents();
+    }
+
+    // Sq:03 — House_124 (124 BPM, Program 03: Kit03_House909)
+    {
+        auto& sq3 = sequences_[2];
+        sq3.name = "House_124";
+        sq3.numBars = 2;
+        sq3.tsNum = 4;
+        sq3.tsDen = 4;
+        sq3.tempo = 124.0;
+        sq3.loopEnabled = true;
+
+        auto& hd = sq3.tracks[0];
+        hd.name = "909_Groove";
+        hd.type = TrackType::Drum;
+        hd.programIndex = 2; // Kit03_House909
+        hd.events.clear();
+
+        auto put = [&](SequencerTrack& tr, int bar, int step16, int padIdx, int vel, int dur = 24) {
+            int tick = bar * sq3.ticksPerBar() + step16 * 24;
+            tr.events.push_back({ tick, kBaseMidiNote + padIdx, vel, dur, padIdx });
+        };
+
+        for (int bar = 0; bar < 2; ++bar) {
+            // Classic 4-on-the-floor 909 Kick (Pad 1) + Offbeat Open Hat (Pad 5) + Clap (Pad 3)
+            for (int b = 0; b < 4; ++b) {
+                put(hd, bar, b * 4,     0, 120);
+                put(hd, bar, b * 4 + 2, 4, 96, 36);
+            }
+            put(hd, bar, 4,  2, 112);
+            put(hd, bar, 12, 2, 116);
+            // House Stabs (Pad 8, Pad 9)
+            put(hd, bar, 0,  7, 94, 72);
+            put(hd, bar, 6,  7, 86, 48);
+            put(hd, bar, 14, 8, 90, 48);
+        }
+        hd.sortEvents();
+
+        auto& hb = sq3.tracks[1];
+        hb.name = "Acid_Bass";
+        hb.type = TrackType::Drum;
+        hb.programIndex = 2;
+        hb.events.clear();
+        for (int bar = 0; bar < 2; ++bar) {
+            put(hb, bar, 0,  9,  108, 48);
+            put(hb, bar, 3,  9,  94,  36);
+            put(hb, bar, 8,  10, 105, 48);
+            put(hb, bar, 11, 9,  92,  36);
+        }
+        hb.sortEvents();
+    }
 }
 
 void SequencerEngine::setCurrentSequenceIndex(int idx) {

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GS2XLL VERSION 1.0.0 LANGUAGES C CXX)
+project(GS2XLL VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,6 +9,18 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Portable standalone Windows 11 executable (no external vcruntime140.dll needed)
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+# Fetch Steinberg ASIO SDK 2.3.4 headers on Windows (dual-licensed GPLv3) for full ASIO driver support
+if(WIN32)
+    include(FetchContent)
+    FetchContent_Declare(
+        asiosdk
+        GIT_REPOSITORY https://github.com/audiosdk/asio.git
+        GIT_TAG        496a0765b8bb9c26f764f22f9a9712a937177db2
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(asiosdk)
 endif()
 
 # Fetch JUCE 8.0.8 automatically (or allow user to pass -DJUCE_DIR=...)
@@ -92,6 +104,8 @@ target_include_directories(GS2XLL
         Source
         Source/Engine
         Source/UI
+    PUBLIC
+        $<$<BOOL:${WIN32}>:${asiosdk_SOURCE_DIR}/common>
 )
 
 target_compile_definitions(GS2XLL
@@ -101,6 +115,10 @@ target_compile_definitions(GS2XLL
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_STRICT_REFCOUNTEDPOINTER=1
+        $<$<BOOL:${WIN32}>:JUCE_ASIO=1>
+        $<$<BOOL:${WIN32}>:JUCE_WASAPI=1>
+        $<$<BOOL:${WIN32}>:JUCE_WASAPI_EXCLUSIVE=1>
+        $<$<BOOL:${WIN32}>:JUCE_DIRECTSOUND=1>
 )
 
 target_link_libraries(GS2XLL
