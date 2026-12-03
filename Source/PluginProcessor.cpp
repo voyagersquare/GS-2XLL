@@ -29,7 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout GS2XLLAudioProcessor::create
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID("qLinkSlider", 1), "Q-Link Slider", 0.0f, 1.0f, 0.85f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID("tempo", 1), "Tempo", 30.0f, 300.0f, 92.0f));
+        juce::ParameterID("tempo", 1), "Tempo", 30.0f, 300.0f, 120.0f));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         juce::ParameterID("swing", 1), "Swing %", 50, 75, 50));
     return { params.begin(), params.end() };
@@ -196,11 +196,11 @@ void GS2XLLAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             osController_.onMainVolumeChanged(static_cast<float>(state.getProperty("mainVolume", 0.80f)));
             osController_.onRecGainChanged(static_cast<float>(state.getProperty("recGain", 0.50f)));
             osController_.onQLinkSliderMoved(static_cast<float>(state.getProperty("qLink", 0.85f)));
-            sequencer_.setTempo(static_cast<double>(state.getProperty("tempo", 92.0)));
+            sequencer_.setTempo(static_cast<double>(state.getProperty("tempo", 120.0)));
             sequencer_.timingCorrect.swingPercent = static_cast<int>(state.getProperty("swing", 50));
             sequencer_.timingCorrect.noteValue = static_cast<TimingCorrectValue>(static_cast<int>(state.getProperty("tc", 3)));
-            effectsEngine_.fx1.type = static_cast<EffectType>(static_cast<int>(state.getProperty("fx1Type", 10)));
-            effectsEngine_.fx2.type = static_cast<EffectType>(static_cast<int>(state.getProperty("fx2Type", 9)));
+            effectsEngine_.fx1.type = static_cast<EffectType>(static_cast<int>(state.getProperty("fx1Type", 0)));
+            effectsEngine_.fx2.type = static_cast<EffectType>(static_cast<int>(state.getProperty("fx2Type", 0)));
             effectsEngine_.master.eqEnabled = static_cast<bool>(state.getProperty("masterEqOn", false));
             effectsEngine_.master.compEnabled = static_cast<bool>(state.getProperty("masterCompOn", false));
         }

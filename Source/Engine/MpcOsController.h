@@ -94,7 +94,9 @@ public:
     int getSelectedPadGlobal() const { return selectedPadGlobal_; }
     void setSelectedPadGlobal(int padIdx) { selectedPadGlobal_ = std::clamp(padIdx, 0, kPadsPerProgram - 1); }
 
-    // Factory reset (OTHER -> INIT)
+    // Clean blank startup & reset (zero presets, empty RAM, empty pads & sequences)
+    void initializeCleanState();
+    // Optional factory bank loader (used by verification tests only)
     void initializeFactoryDefaults();
 
     // Battery / AC simulation status

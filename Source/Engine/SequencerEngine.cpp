@@ -15,17 +15,42 @@ void SequencerTrack::sortEvents() {
 }
 
 SequencerEngine::SequencerEngine() {
+    resetAllClean();
+}
+
+void SequencerEngine::resetAllClean() {
+    std::lock_guard<std::recursive_mutex> lock(seqMutex_);
+    playing_ = false;
+    recording_ = false;
+    overdubbing_ = false;
+    recArmed_ = false;
+    overdubArmed_ = false;
+    songModeActive_ = false;
+    currentSeq_ = 0;
+    currentTrack_ = 0;
+    currentSong_ = 0;
+    currentSongStep_ = 0;
+    playheadTick_ = 0.0;
+    lastProcessedTick_ = -1;
+    pendingNoteOffs_.clear();
+    realTimeErasePads_.fill(false);
+    hasUndo_ = false;
+    undoToggled_ = false;
+
     for (int i = 0; i < kMaxSequences; ++i) {
+        auto& s = sequences_[static_cast<size_t>(i)];
+        s = Sequence();
         char buf[24];
         std::snprintf(buf, sizeof(buf), "Sequence%02d", i + 1);
-        sequences_[static_cast<size_t>(i)].name = buf;
+        s.name = buf;
     }
     for (int i = 0; i < kMaxSongs; ++i) {
+        auto& sg = songs_[static_cast<size_t>(i)];
+        sg = Song();
         char buf[24];
         std::snprintf(buf, sizeof(buf), "Song%02d", i + 1);
-        songs_[static_cast<size_t>(i)].name = buf;
+        sg.name = buf;
     }
-    buildFactoryDemoSequence();
 }
 
 void SequencerEngine::prepare(double sampleRate) {

@@ -95,7 +95,10 @@ public:
     void prepare(double sampleRate);
     void setCallbacks(TriggerCallback onTrigger, ReleaseCallback onRelease);
 
-    // Build an inspiring starter beat in Sq:01 (muted or ready to hit PLAY!)
+    // Clear all 99 sequences and 20 songs to blank defaults (120 BPM, 0 events)
+    void resetAllClean();
+
+    // Optional demo sequences (used by tests only, not loaded on startup)
     void buildFactoryDemoSequence();
 
     // Transport controls

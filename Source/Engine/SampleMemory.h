@@ -58,6 +58,7 @@ public:
     bool deleteSample(int index);
     int copySample(int index, const std::string& newName);
     void purgeUnusedSamples(const std::vector<bool>& usedMask);
+    void clearAll();
 
     // TRIM Mode parameters & destructive editing operations (Chapter 11 of MPC500 Manual)
     void setTrimPoints(int index, int start, int end, int loopStart, bool loopOn);

@@ -10,7 +10,7 @@
 
 ### Sound Generator & Sampler
 - **32-Voice Polyphonic Stereo Sampler** running at **16-bit / 44.1 kHz** linear resolution.
-- **Memory Architecture**: Emulated **16 MB standard RAM** (switchable to **128 MB EXM128** expansion in `MODE + PAD 8 [OTHER]`) plus **5 MB Internal Flash ROM** preloaded with **48 studio samples** filling all 4 Pad Banks (`A`: Boom-Bap, `B`: Rhodes/Bass/Vinyl, `C`: 909 House/Acid, `D`: 808 Trap/Lo-Fi) and **4 ready-to-play Factory Programs** (`Kit01_BoomBap`, `Kit02_808Trap`, `Kit03_House909`, `Kit04_LoFiMPC`).
+- **Memory Architecture**: Emulated **16 MB standard RAM** (switchable to **128 MB EXM128** expansion in `MODE + PAD 8 [OTHER]`). Starts **100% clean with empty RAM, empty pads (`Program01`), and blank `Sequence01` at 120.0 BPM** — ready for your own WAV/PGM kits and live recordings.
 - **24 Programs × 48 Pad Assignments** (12 velocity- & pressure-sensitive pads × 4 Pad Banks `A`, `B`, `C`, `D`).
 - **Up to 4-Way Sample Layering & Velocity Switching** per pad (per-layer Sample, Level, Tune, and Velocity Window).
 - **Per-Voice 2-Pole Resonant Low-Pass Filter** (Cytomic ZDF State-Variable Filter with Cutoff, Resonance, Velocity-to-Filter, and real-time Q-Link modulation).

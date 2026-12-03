@@ -9,7 +9,7 @@ static constexpr double kPi = 3.14159265358979323846;
 
 SampleMemory::SampleMemory() {
     formatManager_.registerBasicFormats();
-    buildFactoryFlashBank();
+    // Start completely clean with empty RAM (zero factory presets!)
 }
 
 float SampleMemory::quantize16Bit(float s) {
@@ -720,6 +720,11 @@ void SampleMemory::purgeUnusedSamples(const std::vector<bool>& usedMask) {
         }
     }
     samples_ = std::move(kept);
+}
+
+void SampleMemory::clearAll() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    samples_.clear();
 }
 
 void SampleMemory::setTrimPoints(int index, int start, int end, int loopStart, bool loopOn) {

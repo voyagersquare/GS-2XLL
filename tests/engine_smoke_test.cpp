@@ -27,13 +27,20 @@ static float peakAbs(const std::vector<float>& v) {
 int main() {
     std::cout << "[GS-2XLL] Running hardware emulation verification suite...\n";
 
+    auto checkInit = [](bool cond, const char* msg) {
+        if (!cond) {
+            std::cerr << "[GS-2XLL] TEST FAILED: " << msg << "\n";
+            std::exit(1);
+        }
+    };
+
     SampleMemory mem;
-    assert(mem.getNumSamples() == 48);
-    assert(mem.isExpandedRam128MB());
+    checkInit(mem.getNumSamples() == 0, "SampleMemory starts completely clean (0 samples)");
+    checkInit(mem.isExpandedRam128MB(), "128MB EXM128 active");
     mem.setExpandedRam128MB(false);
-    assert(mem.totalRamBytes() == kRamStandardBytes);
+    checkInit(mem.totalRamBytes() == kRamStandardBytes, "16MB RAM toggle");
     mem.setExpandedRam128MB(true);
-    assert(mem.totalRamBytes() == kRamExpandedBytes);
+    checkInit(mem.totalRamBytes() == kRamExpandedBytes, "128MB RAM toggle");
 
     VoiceEngine voice(mem);
     voice.prepare(44100.0);
@@ -46,10 +53,36 @@ int main() {
 
     MpcOsController os(mem, voice, fx, seq);
 
+    // 0. Verify 100% Clean Zero-Preset Startup (empty RAM, empty pads, blank Sequence01 @ 120 BPM)
+    checkInit(mem.getNumSamples() == 0, "Clean startup has 0 samples in RAM");
+    checkInit(seq.getTotalEventCount() == 0, "Clean startup has 0 sequence events");
+    checkInit(seq.currentSequence().name == "Sequence01", "Clean startup Sequence01");
+    checkInit(std::abs(seq.getTempo() - 120.0) < 0.01, "Clean startup 120 BPM");
+    checkInit(os.currentProgram().name == "Program01", "Clean startup Program01");
+    checkInit(os.currentProgram().pads[0].layers[0].sampleIndex == -1, "Clean startup empty Pad A01");
+    auto cleanLcd = os.buildLcdState();
+    checkInit(cleanLcd.line1.size() == 16 && cleanLcd.line2.size() == 16, "Clean startup LCD 2x16");
+    std::cout << "  Clean Startup L1: [" << cleanLcd.line1 << "] L2: [" << cleanLcd.line2 << "]\n";
+    // Exercise empty pads & all 12 hardware modes safely with 0 samples in RAM
+    os.onPadPressed(0, 100);
+    os.onPadReleased(0);
+    for (int p = 0; p < 12; ++p) {
+        os.onButtonPressed(HardwareButton::Mode);
+        os.onPadPressed(p, 100);
+        os.onPadReleased(p);
+        auto st = os.buildLcdState();
+        checkInit(st.line1.size() == 16 && st.line2.size() == 16, "Empty-RAM mode LCD 2x16");
+    }
+    os.onButtonPressed(HardwareButton::Sequence);
+
+    // Now load test fixture bank to exercise 32-voice DSP, FX, PGM, Bounce, ERASE & RAM Delete tests
+    os.initializeFactoryDefaults();
+    checkInit(mem.getNumSamples() == 48, "Test fixture bank loaded 48 samples");
+
     // 1. Verify Main LCD Screen matches classic MPC500 2x16 format
     auto lcd = os.buildLcdState();
-    assert(lcd.line1.size() == 16 && lcd.line2.size() == 16);
-    std::cout << "  LCD Main L1: [" << lcd.line1 << "] L2: [" << lcd.line2 << "]\n";
+    checkInit(lcd.line1.size() == 16 && lcd.line2.size() == 16, "Main LCD 2x16");
+    std::cout << "  Fixture Main L1: [" << lcd.line1 << "] L2: [" << lcd.line2 << "]\n";
 
     // 2. Verify MODE + PAD 1..12 jumps through all 12 hardware modes cleanly
     for (int p = 0; p < 12; ++p) {
@@ -57,7 +90,7 @@ int main() {
         os.onPadPressed(p, 100);
         os.onPadReleased(p);
         auto st = os.buildLcdState();
-        assert(st.line1.size() == 16 && st.line2.size() == 16);
+        checkInit(st.line1.size() == 16 && st.line2.size() == 16, "Mode LCD 2x16");
     }
     os.onButtonPressed(HardwareButton::Sequence);
 

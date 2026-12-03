@@ -13,7 +13,7 @@ MpcOsController::MpcOsController(SampleMemory& sampleMem,
                                  SequencerEngine& seqEng)
     : sampleMem_(sampleMem), voiceEng_(voiceEng), fxEng_(fxEng), seqEng_(seqEng) {
 
-    initializeFactoryDefaults();
+    initializeCleanState();
 
     // Wire Sequencer playback callbacks directly into VoiceEngine & MIDI Out!
     seqEng_.setCallbacks(
@@ -37,6 +37,39 @@ MpcOsController::MpcOsController(SampleMemory& sampleMem,
                 onMidiOut_(midiCh, midiNote, 0, false);
             }
         });
+}
+
+void MpcOsController::initializeCleanState() {
+    voiceEng_.resetAllVoices();
+    sampleMem_.clearAll();
+    for (int i = 0; i < kMaxPrograms; ++i) {
+        programs_[static_cast<size_t>(i)] = DrumProgram();
+        char buf[20];
+        std::snprintf(buf, sizeof(buf), "Program%02d", i + 1);
+        programs_[static_cast<size_t>(i)].name = buf;
+    }
+    seqEng_.resetAllClean();
+    fxEng_.fx1 = FxSlotParams();
+    fxEng_.fx2 = FxSlotParams();
+    fxEng_.fx1ToFx2Send = 0;
+    fxEng_.master = MasterFxParams();
+    activeBank_ = 0;
+    selectedPadGlobal_ = 0;
+    selectedSampleIdx_ = 0;
+    selectedLayerIdx_ = 0;
+    pendingRecSampleIdx_ = -1;
+    keepAssignPad_ = -1;
+    mode_ = OperatingMode::MainSequence;
+    fieldIdx_ = 0;
+    fullLevel_ = false;
+    twelveLevelActive_ = false;
+    modePending_ = false;
+    numericMode_ = false;
+    eraseHeld_ = false;
+    shiftHeld_ = false;
+    noteRepeatHeld_ = false;
+    seqEng_.setNoteRepeatHeld(false);
+    syncLoopbackCaptureState();
 }
 
 void MpcOsController::initializeFactoryDefaults() {
@@ -756,8 +789,8 @@ void MpcOsController::handleDoIt() {
                     setStatusFlash("AUDIO / ASIO", "HOST CONTROLLED", 35);
                 }
             } else if (fieldIdx_ == 6) {
-                initializeFactoryDefaults();
-                setStatusFlash("FACTORY INIT", "GS-2XLL RESET!", 45);
+                initializeCleanState();
+                setStatusFlash("INIT COMPLETE", "MEMORY CLEARED!", 45);
             }
             break;
 
