@@ -22,7 +22,7 @@ jobs:
             artifact_suffix: linux-x64
           - os_name: Windows-x64
             runner: windows-latest
-            cmake_gen: Visual Studio 17 2022
+            cmake_gen: ""
             artifact_suffix: windows-x64
           - os_name: macOS-Universal
             runner: macos-latest
@@ -62,7 +62,7 @@ jobs:
       - name: Configure CMake (Windows)
         if: runner.os == 'Windows'
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64
+          cmake -B build -A x64
 
       - name: Build GS-2XLL (VST3, Standalone, Engine Tests)
         run: cmake --build build --config Release --parallel
